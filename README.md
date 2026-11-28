@@ -197,6 +197,13 @@ A fresh database is empty (the migrations insert no rows).
 (`catalogue/paths.json`, ADR 0033) to a **running** service over REST; it is
 idempotent and unchanged by ADR 0037.
 
+The chart can run the same converge for you (ADR 0044): `catalogueSeed.enabled`
+renders a `post-install,post-upgrade` hook Job running `cmd/pathmgmt-seed`
+(the catalogue embedded in the binary, `SEED_BASE_URL` = the release's own
+Service). It **ships off** (`false`) and must be enabled only after an image
+containing the binary is live — a Job running a binary the image lacks fails
+the release. Until then the `make seed-catalogue` step above is unchanged.
+
 ### 3. With Docker
 
 ```bash

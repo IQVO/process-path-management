@@ -404,6 +404,30 @@ agents:
   colocate: false
   strategy: {}   # {} = k8s default (RollingUpdate); {type: Recreate} only when no surge slot is free
 
+# --- catalogue seed (ADR 0044) ---
+# A Helm hook Job (post-install, post-upgrade) running cmd/pathmgmt-seed: the
+# declared catalogue (catalogue/paths.json, embedded in the binary) is
+# converged through this release's OWN REST API (SEED_BASE_URL is rendered as
+# http://<fullname>:<service.port>), with the semantics of
+# scripts/seed_catalogue.py -- absent -> POST, revisable drift -> PUT,
+# identical -> nothing, immutable drift or a DEACTIVATED id -> exit 1 (the
+# release fails). A rebuilt cluster thus defines its paths with the
+# deployment instead of waiting for an operator to run the script.
+#
+# SHIPS DARK: enabled=false. Enable it ONLY after an image carrying
+# cmd/pathmgmt-seed is live (a Job running a binary the image lacks fails
+# and fails the release); that enablement is warehouse-infra's values PR.
+# scripts/seed_catalogue.py stays the manual path either way.
+catalogueSeed:
+  enabled: false
+  resources:
+    limits:
+      cpu: 200m
+      memory: 128Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

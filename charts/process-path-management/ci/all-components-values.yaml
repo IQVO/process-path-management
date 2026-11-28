@@ -14,3 +14,7 @@ a2a:
   enabled: true
 frontend:
   enabled: true
+# The catalogue seed hook Job (ADR 0044): the chart-tests render test covers
+# it on and off; ct lint renders it on with this file.
+catalogueSeed:
+  enabled: true
