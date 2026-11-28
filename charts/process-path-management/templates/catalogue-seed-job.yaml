@@ -1,0 +1,74 @@
+{{- /*
+ADR 0044: the deployment converges the declared catalogue.
+
+A Helm hook Job running cmd/pathmgmt-seed (catalogue/paths.json embedded at
+build time through the root catalogue package) against THIS release's OWN REST
+API: the same GET/POST/PUT scripts/seed_catalogue.py runs for an operator, so
+every catalogue consumer still receives the change over Kafka. This is not a
+call to a sibling context.
+
+Ships DARK: catalogueSeed.enabled is false until an image carrying the binary
+is live (a Job that runs a binary the image lacks fails, and fails the release).
+*/ -}}
+{{- if .Values.catalogueSeed.enabled }}
+{{- include "process-path-management.requireRealRuntime" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "process-path-management.fullname" . }}-catalogue-seed
+  labels:
+    {{- include "process-path-management.labels" . | nindent 4 }}
+    app.kubernetes.io/component: catalogue-seed
+  annotations:
+    # Runs after every install and upgrade; the previous release's Job (and
+    # its pods) is removed just before this one is created.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # A drift refusal (immutable field, DEACTIVATED) is deterministic: extra
+  # retries cannot change it, two only cover a transient failure.
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        {{- include "process-path-management.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: catalogue-seed
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "process-path-management.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: catalogue-seed
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          # Same image and tag as the api Deployment: the binary ships in it.
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/app/pathmgmt-seed"]
+          env:
+            # The release's own Service (the Service the api Deployment's
+            # readiness gates): no Kong, no gateway, no sibling context.
+            - name: SEED_BASE_URL
+              value: "http://{{ include "process-path-management.fullname" . }}:{{ .Values.service.port }}"
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+          resources:
+            {{- toYaml .Values.catalogueSeed.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

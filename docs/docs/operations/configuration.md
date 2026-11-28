@@ -126,6 +126,22 @@ Source: `cmd/pathmgmt-reports/main.go`.
 Like the projector, the reports binary calls `telemetry.Setup` (gap fix
 D21). Its routes are specified in `apis/openapi-reports.yaml`.
 
+## `pathmgmt-seed` (catalogue seed hook Job, ADR 0044)
+
+Source: `cmd/pathmgmt-seed`. Run by the chart's `catalogue-seed-job.yaml` hook
+Job (`post-install`/`post-upgrade`) **only when `catalogueSeed.enabled` is
+true** (default `false`, until an image carrying the binary is live). It
+embeds `catalogue/paths.json`, waits for the service's `GET /readyz` (bounded,
+120 s), converges the declared catalogue over the REST API with the semantics
+of `scripts/seed_catalogue.py` and exits 0 only when every entry is converged;
+a non-zero exit fails the Helm release. Stdlib only: no Postgres, no Kafka,
+no OpenTelemetry.
+
+| Variable | Default | Required | Meaning |
+| --- | --- | --- | --- |
+| `SEED_BASE_URL` | none | **yes** | Base URL of this release's own process-path-management Service (the chart renders `http://<fullname>:<service.port>`). Must be absolute `http(s)`; unset or malformed exits at boot: `SEED_BASE_URL is required ...`. There is no localhost default on purpose: the binary is a cluster Job, not a developer tool. |
+| `LOG_LEVEL` | `info` | no | As for `pathmgmt`. |
+
 ## Boot-time retry
 
 Every binary dials Postgres eagerly at boot (migrations, then `pool.Ping`)

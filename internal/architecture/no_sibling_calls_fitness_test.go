@@ -63,6 +63,8 @@ const (
 var siblingCallAllowlist = map[string]string{
 	"internal/adapters/inbound/mcp/report_tool.go|http-client|*": "ADR 0007 §4 (and ADR 0005): the MCP report tool calls this context's OWN pathmgmt-reports REST service; same-context, not a sibling",
 	"cmd/mcp/main.go|env-url|REPORTS_BASE_URL":                   "ADR 0007 §4: REPORTS_BASE_URL is this context's OWN pathmgmt-reports service, never a sibling",
+	"cmd/pathmgmt-seed/api.go|http-client|*":                     "ADR 0044: the catalogue seed calls this context's OWN process-path-management REST API (its own release's Service), exactly what scripts/seed_catalogue.py does; same-context, not a sibling",
+	"cmd/pathmgmt-seed/main.go|env-url|SEED_BASE_URL":            "ADR 0044: SEED_BASE_URL is this release's OWN process-path-management Service, never a sibling",
 }
 
 // ownInfraEnvNames are *_URL env vars that point at this service's OWN
