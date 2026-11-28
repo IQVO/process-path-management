@@ -130,6 +130,7 @@ const sidebars: SidebarsConfig = {
         'adr/0040-adopt-fleet-rest-api-guideline',
         'adr/0041-agent-authority-levels-and-complete-mcp-surface',
         'adr/0042-process-flows',
+        'adr/0043-every-problem-type-has-a-replay-class',
         'adr/0044-deployment-converges-the-declared-catalogue',
       ],
     },
