@@ -113,6 +113,22 @@ func (f *fakeAPI) recorded() []write {
 	return append([]write(nil), f.writes...)
 }
 
+// readyCallCount reports how many /readyz calls were answered so far.
+//
+// WRITER: the httptest handler goroutine serving GET /readyz (the closure in
+// newFakeAPI), which does f.readyCalls++ under f.mu. When seed's wait budget
+// expires the client abandons its last poll, but that handler goroutine still
+// runs to completion and still increments the counter.
+// READER: the test goroutine (seed_test.go), after seed has returned. A bare
+// read of f.readyCalls from there races with that in-flight write -- the race
+// detector flags it (CI integration job, 2026-11-30) -- so the read must take
+// the same mutex the writer holds.
+func (f *fakeAPI) readyCallCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.readyCalls
+}
+
 type seedServer struct {
 	*fakeAPI
 	client *api
