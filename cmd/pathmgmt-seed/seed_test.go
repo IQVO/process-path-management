@@ -137,8 +137,8 @@ func TestSeedWaitsForReadyz(t *testing.T) {
 	if err := seed(context.Background(), s.client, catalogueJSON(relocateRaw), time.Second); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if s.readyCalls != 3 || len(s.recorded()) != 1 {
-		t.Fatalf("ready calls = %d, writes = %+v", s.readyCalls, len(s.recorded()))
+	if s.readyCallCount() != 3 || len(s.recorded()) != 1 {
+		t.Fatalf("ready calls = %d, writes = %+v", s.readyCallCount(), len(s.recorded()))
 	}
 	if !strings.Contains(s.logs.String(), `"service ready"`) || !strings.Contains(s.logs.String(), `"service not ready yet, waiting"`) {
 		t.Fatalf("logs: %s", s.logs)
@@ -149,15 +149,22 @@ func TestSeedFailsWhenTheServiceNeverBecomesReady(t *testing.T) {
 	s := newSeedServer(t)
 	s.readyAfter = 1 << 30
 	started := time.Now()
-	err := seed(context.Background(), s.client, catalogueJSON(relocateRaw), 40*time.Millisecond)
+	// The budget has to leave room for at least two answered polls (asserted
+	// below) even on a loaded runner under -race, where one round trip can
+	// take tens of milliseconds; 40ms was too tight for that. 300ms still
+	// sits far below the 2s bound asserted below.
+	err := seed(context.Background(), s.client, catalogueJSON(relocateRaw), 300*time.Millisecond)
 	if !errors.Is(err, errNotReady) {
 		t.Fatalf("seed error = %v, want errNotReady", err)
 	}
 	if time.Since(started) > 2*time.Second {
 		t.Fatal("the ready wait was not bounded by its budget")
 	}
-	if len(s.recorded()) != 0 || s.readyCalls < 2 {
-		t.Fatalf("writes = %+v after %d ready calls", s.recorded(), s.readyCalls)
+	// readyCalls is written by the /readyz handler goroutine under the fake's
+	// mutex, and the handler of the last poll can still be running when the
+	// budget expires: read it through the mutex (readyCallCount), never bare.
+	if len(s.recorded()) != 0 || s.readyCallCount() < 2 {
+		t.Fatalf("writes = %+v after %d ready calls", s.recorded(), s.readyCallCount())
 	}
 	if !strings.Contains(err.Error(), "/readyz") || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("the timeout error does not name the last answer: %v", err)
