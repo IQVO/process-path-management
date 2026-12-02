@@ -15,6 +15,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      # init/autobuild/analyze share one config file and must move together: CodeQL
+      # fails when steps in a workflow disagree on the action version.
+      codeql-action:
+        patterns: ["github/codeql-action"]
 
   # NOTE: the npm app tree here depends on file:../warehouse-ui-kit (a sibling repo). Dependabot cannot fetch
   # path dependencies outside the repository, so an npm entry for it fails on every run; security alerts
