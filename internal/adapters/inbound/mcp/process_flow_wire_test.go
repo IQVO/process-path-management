@@ -80,7 +80,7 @@ func assertFlowToolCalls(t *testing.T, sess *sdk.ClientSession) {
 	if err != nil || call.IsError {
 		t.Fatalf("call: %v %+v", err, call)
 	}
-	stages, _ := call.StructuredContent.(map[string]any)["stages"].([]any)
+	stages, _ := plainJSON(call.StructuredContent.(map[string]any))["stages"].([]any)
 	if len(stages) != 2 {
 		t.Fatalf("structured content: %+v", call.StructuredContent)
 	}
