@@ -395,6 +395,7 @@ func TestMCP_CallToolRoundTripThroughPostgres(t *testing.T) {
 		t.Fatalf("get_process_path returned a tool error: %s", stringContent(t, path))
 	}
 	sc, ok := path.StructuredContent.(map[string]any)
+	sc = plainJSON(sc) // numbers as float64 (go-sdk 1.9)
 	if !ok || sc["matchPrefix"] != "pick" {
 		t.Fatalf("get_process_path must answer the persisted matchPrefix, got %+v", path.StructuredContent)
 	}
@@ -414,6 +415,7 @@ func TestMCP_CallToolRoundTripThroughPostgres(t *testing.T) {
 	pathsOf := func(res *sdkmcp.CallToolResult) []any {
 		t.Helper()
 		m, ok := res.StructuredContent.(map[string]any)
+		m = plainJSON(m) // numbers as float64 (go-sdk 1.9)
 		if !ok {
 			t.Fatalf("no structured content: %+v", res.StructuredContent)
 		}
@@ -452,6 +454,7 @@ func TestMCP_CallToolRoundTripThroughPostgres(t *testing.T) {
 		t.Fatalf("get_cpt_schedule returned a tool error: %s", stringContent(t, sched))
 	}
 	sm, ok := sched.StructuredContent.(map[string]any)
+	sm = plainJSON(sm) // numbers as float64 (go-sdk 1.9)
 	if !ok || sm["timezone"] != "UTC" {
 		t.Fatalf("get_cpt_schedule must answer the persisted schedule, got %+v", sched.StructuredContent)
 	}
@@ -474,6 +477,7 @@ func TestMCP_CallToolRoundTripThroughPostgres(t *testing.T) {
 		t.Fatalf("get_catalogue_growth_report returned a tool error: %s", stringContent(t, report))
 	}
 	rm, ok := report.StructuredContent.(map[string]any)
+	rm = plainJSON(rm) // numbers as float64 (go-sdk 1.9)
 	if !ok {
 		t.Fatalf("no structured content on report: %+v", report.StructuredContent)
 	}

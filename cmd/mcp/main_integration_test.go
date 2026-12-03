@@ -275,6 +275,7 @@ func (h *mcpITHarness) mcpITCall(t *testing.T, name string, args map[string]any)
 		t.Fatalf("tools/call %s returned a tool error: %s", name, raw)
 	}
 	m, ok := res.StructuredContent.(map[string]any)
+	m = plainJSON(m) // numbers as float64 (go-sdk 1.9)
 	if !ok {
 		t.Fatalf("tools/call %s: no structured content: %+v", name, res.StructuredContent)
 	}
