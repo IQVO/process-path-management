@@ -65,7 +65,6 @@ Other workflows:
 | `CodeQL` (`.github/workflows/codeql.yml`) | static security analysis | PR, push, schedule | review threads block merge (conversation resolution) |
 | `Scorecard` (`.github/workflows/scorecard.yml`) | OpenSSF supply-chain posture | schedule | no |
 | `Docs` (`.github/workflows/docs.yml`) | builds the Docusaurus site in `docs/` (broken links/ids/MDX) and publishes Pages | PR touching `docs/**` builds; push publishes | build must pass |
-| `ai-review` (`.github/workflows/ai-review.yml`) | advisory LLM review (no-ops without `ANTHROPIC_API_KEY`) | PR into develop | no (inferential) |
 
 Inferential sensors: the `code-review`, `architecture-review` and `domain-review` skills (and `.claude/agents/`),
 invoked by hand before merge (local-only by user decision 2026-09-13); LLM cost per invocation, never blocking.
