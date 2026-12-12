@@ -45,7 +45,7 @@ The full list of targets and what CI runs is on [Testing](../development/testing
 
 `docker-compose.yml` provides Postgres 16 (user, password and database
 `pathmgmt`, host port `5436`) and a single-node Kafka (host port `9092`; stop
-the kind cluster's broker first if it publishes the same port).
+the k3s cluster's broker first if it publishes the same port).
 
 ```bash
 docker compose up -d --wait postgres kafka
@@ -190,4 +190,4 @@ on the remote. `CORS_ALLOWED_ORIGINS` already allows `http://localhost:5189`.
 ## Next
 
 - Every variable each binary reads: [Configuration](../operations/configuration.md)
-- Deploying to the kind cluster: [Runbook](../operations/runbook.md)
+- Deploying to the k3s cluster: [Runbook](../operations/runbook.md)
