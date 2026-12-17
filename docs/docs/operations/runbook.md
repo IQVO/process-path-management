@@ -36,7 +36,7 @@ api and projector.
 
 Ingress (`ingress.enabled`) and Gateway API `HTTPRoute`
 (`gatewayApi.enabled`, `stripPath: true`) are both off by default and only
-route to the api Service. In the fleet's kind cluster the API is reached
+route to the api Service. In the fleet's k3s cluster the API is reached
 through Kong at `/api/process-path-management` and the operator remote
 through the Nginx web gateway at `/mfes/process-path-management/`; those
 routes live in warehouse-infra, not here.

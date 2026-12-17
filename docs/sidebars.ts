@@ -132,6 +132,7 @@ const sidebars: SidebarsConfig = {
         'adr/0042-process-flows',
         'adr/0043-every-problem-type-has-a-replay-class',
         'adr/0044-deployment-converges-the-declared-catalogue',
+        'adr/0045-the-analytics-consumer-waits-for-its-topic-before-joining',
       ],
     },
   ],

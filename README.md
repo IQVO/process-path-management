@@ -175,7 +175,7 @@ go run ./cmd/pathmgmt                  # migrations run automatically at startup
 # {"level":"INFO","msg":"outbox relay running","topic":"warehouse.process-path-management.events","analytics_topic":"warehouse.process-path-management.analytics"}
 ```
 
-Port `9092` is also what the kind cluster's Kafka publishes on the host: stop
+Port `9092` is also what the k3s cluster's Kafka publishes on the host: stop
 one of the two, or map the compose broker elsewhere and advertise the same
 address.
 
@@ -628,7 +628,7 @@ this service's own REST API and is never part of `make check`.
 cd web && npm install && npm run dev     # http://localhost:5189
 ```
 
-**Deployed to the kind cluster**, it is built into a static bundle and served
+**Deployed to the k3s cluster**, it is built into a static bundle and served
 by its own `nginx-unprivileged` pod:
 
 ```bash

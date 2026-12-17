@@ -99,6 +99,8 @@ type analyticsEvent struct {
 // applies each to the catalogue-growth ProjectionStore, exactly once per
 // CloudEvents `id` despite Kafka's at-least-once delivery.
 type AnalyticsConsumer struct {
+	// Reader, when set, is used as-is (unit tests inject one); nil means Run
+	// builds the real reader, after the topic wait (ADR 0045).
 	Reader     *kafkago.Reader
 	Projection report.ProjectionStore
 	Processed  ProcessedEvents
@@ -115,6 +117,9 @@ type AnalyticsConsumer struct {
 	// which never reaches this field) — dlqPublish itself guards
 	// against a nil writer so those tests keep compiling unchanged.
 	dlqWriter *kafkago.Writer
+
+	lazy lazyReader // builds the real reader after the wait
+	wait topicWait  // ADR 0045: no group join before the topic exists
 }
 
 // NewAnalyticsConsumer constructs an AnalyticsConsumer reading topic from
@@ -133,26 +138,15 @@ func NewAnalyticsConsumer(brokers []string, topic string, projection report.Proj
 // them joining (and rebalancing) the same group through one broker's
 // lifetime — membership is group-wide state, not per-topic state, so a
 // previous test's leaving member could otherwise hold the next test's join
-// behind a rebalance.
+// behind a rebalance. Nothing dials Kafka and no group joins here: the reader
+// is built by Run once the topic exists (ADR 0045).
 func NewAnalyticsConsumerInGroup(brokers []string, topic, groupID string, projection report.ProjectionStore, processed ProcessedEvents, atomic UnitOfWork, logger *slog.Logger) *AnalyticsConsumer {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	reader := kafkago.NewReader(kafkago.ReaderConfig{
-		Brokers: brokers,
-		Topic:   topic,
-		GroupID: groupID,
-		// Start a brand-new consumer group at the EARLIEST offset. The
-		// analytics projection must see the full history of the topic
-		// (it is a replayable read model, not a live integration
-		// reaction), so a fresh projector reads from the beginning
-		// rather than kafka-go's default of the latest offset. Once the
-		// group has committed offsets, those take precedence and this
-		// only affects the first join.
-		StartOffset: kafkago.FirstOffset,
-	})
 	return &AnalyticsConsumer{
-		Reader:     reader,
+		lazy:       lazyReader{brokers: brokers, topic: topic, groupID: groupID},
+		wait:       newTopicWait(brokers, topic, logger),
 		Projection: projection,
 		Processed:  processed,
 		Atomic:     atomic,
@@ -190,7 +184,9 @@ func newDLQWriter(brokers []string, dlqTopic string) *kafkago.Writer {
 	}
 }
 
-// Run reads and handles messages until ctx is cancelled or the reader
+// Run first waits for the topic to exist (ADR 0045) and only then builds the
+// reader and joins the group; a cancellation during the wait is a clean stop.
+// It reads and handles messages until ctx is cancelled or the reader
 // returns a fatal error. handleFetchedMessage always commits the
 // offset (on success, on a non-projecting message, after dead-lettering a
 // non-CloudEvents message, or after
@@ -199,8 +195,15 @@ func newDLQWriter(brokers []string, dlqTopic string) *kafkago.Writer {
 // DLQ publish failure aborts the loop — a genuine infrastructure
 // problem this process cannot route around by itself.
 func (c *AnalyticsConsumer) Run(ctx context.Context) error {
+	if err := c.wait.await(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil // stopped while waiting for the topic: a clean stop
+		}
+		return err
+	}
+	reader := c.lazy.open(c.Reader)
 	for {
-		msg, err := c.Reader.FetchMessage(ctx)
+		msg, err := reader.FetchMessage(ctx)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return nil
@@ -219,10 +222,10 @@ func (c *AnalyticsConsumer) Run(ctx context.Context) error {
 	}
 }
 
-// Close releases the underlying Kafka reader and, if configured, the DLQ
-// writer.
+// Close releases the underlying Kafka reader (the injected one, or the one
+// Run built; none before Run is a no-op) and, if configured, the DLQ writer.
 func (c *AnalyticsConsumer) Close() error {
-	readerErr := c.Reader.Close()
+	readerErr := c.lazy.close(c.Reader)
 	if c.dlqWriter == nil {
 		return readerErr
 	}
@@ -372,16 +375,19 @@ func (c *AnalyticsConsumer) dlqPublish(ctx context.Context, msg kafkago.Message,
 // commit acknowledges msg so it is never redelivered. Only a commit
 // failure itself aborts the consume loop.
 func (c *AnalyticsConsumer) commit(ctx context.Context, msg kafkago.Message) error {
-	return c.Reader.CommitMessages(ctx, msg)
+	return c.reader().CommitMessages(ctx, msg)
 }
+
+// reader returns the reader in use: the injected one, else the one Run built.
+func (c *AnalyticsConsumer) reader() *kafkago.Reader { return c.lazy.get(c.Reader) }
 
 // sourceTopic is the topic this consumer reads; empty for the zero-value
 // struct unit tests build without a Reader.
 func (c *AnalyticsConsumer) sourceTopic() string {
-	if c.Reader == nil {
-		return ""
+	if r := c.reader(); r != nil {
+		return r.Config().Topic
 	}
-	return c.Reader.Config().Topic
+	return ""
 }
 
 // dlqTopic is the dead-letter topic derived from sourceTopic.
