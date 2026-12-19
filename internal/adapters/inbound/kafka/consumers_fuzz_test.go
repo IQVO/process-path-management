@@ -1,12 +1,9 @@
 package kafka_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
-	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -30,9 +27,9 @@ func newFuzzConsumer() (*inboundkafka.AnalyticsConsumer, *fakeProjection) {
 }
 
 // FuzzConsumersAnalyticsEventData wraps ANY data payload in a valid CloudEvents 1.0 envelope. With never-failing fakes the
-// consumer never panics and always answers nil (the payload is not read: only id, type and time are), with two
-// documented poison exceptions, both exactly ErrNotCloudEvent (the run loop dead-letters it, never retries): a blank id,
-// and a data number that overflows float64 (see dataOverflowsFloat64). A projecting
+// consumer never panics and always answers nil (the payload is not read: only id, type and time are), with one
+// documented poison exception, exactly ErrNotCloudEvent (the run loop dead-letters it, never retries): a blank id. A
+// number beyond float64 inside data is NOT an exception any more: Decode delivers it (harness-template decision 0003). A projecting
 // type reaches exactly the matching projection method once with the envelope id, any other type reaches none, and a
 // redelivery of the same event is a no-op.
 func FuzzConsumersAnalyticsEventData(f *testing.F) {
@@ -70,33 +67,10 @@ func FuzzConsumersAnalyticsEventData(f *testing.F) {
 	})
 }
 
-// documentedPoison reports whether err is one of the two documented classified-poison rejections of a well-formed
-// envelope: a blank id (id MUST be non-empty) or a data number the SDK cannot read (PBT.md Observations).
-func documentedPoison(id string, data []byte, err error) bool {
-	if !errors.Is(err, cloudevents.ErrNotCloudEvent) {
-		return false
-	}
-	return strings.TrimSpace(id) == "" || dataOverflowsFloat64(data)
-}
-
-// dataOverflowsFloat64 reports whether data (valid JSON) holds a number that does not fit a float64 (e.g. 1e700). The
-// CloudEvents SDK decodes `data` as a generic value when it appears before `datacontenttype` in the envelope (the
-// order json.Marshal gives a map), and its jsoniter reader then fails the whole envelope on such a number. Narrow on
-// purpose: only this input shape may be rejected, and only as the classified poison error.
-func dataOverflowsFloat64(data []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return false
-		}
-		if n, ok := tok.(json.Number); ok {
-			if f, perr := strconv.ParseFloat(n.String(), 64); perr != nil && math.IsInf(f, 0) {
-				return true
-			}
-		}
-	}
+// documentedPoison reports whether err is the one documented classified-poison rejection of a well-formed envelope:
+// a blank id (id MUST be non-empty).
+func documentedPoison(id string, _ []byte, err error) bool {
+	return errors.Is(err, cloudevents.ErrNotCloudEvent) && strings.TrimSpace(id) == ""
 }
 
 // fuzzEnvelope wraps data (as JSON when valid, else as a string) in a CloudEvents 1.0 structured-mode envelope.

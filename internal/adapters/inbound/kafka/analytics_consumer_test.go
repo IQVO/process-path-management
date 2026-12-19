@@ -191,16 +191,17 @@ func TestAnalyticsConsumer_IgnoresUnknownEventType(t *testing.T) {
 	}
 }
 
-// Nightly fuzz finding: a data number that overflows float64 makes the CloudEvents SDK fail the envelope. The consumer
-// answers the classified poison error (the run loop dead-letters it), touches nothing and never answers a plain error.
-func TestAnalyticsConsumer_OverflowingDataNumberIsPoison(t *testing.T) {
+// Nightly fuzz finding (harness-template decision 0003): a data number that overflows float64 used to make the
+// CloudEvents SDK fail the envelope, so the event was dead-lettered. Decode now delivers it: the consumer, which never
+// reads data, answers nil. A projecting type is applied exactly once.
+func TestAnalyticsConsumer_OverflowingDataNumberIsDelivered(t *testing.T) {
 	raw := []byte(`{"data":1e700,"datacontenttype":"application/json","id":"0","source":"/s","specversion":"1.0",` +
-		`"subject":"PICK","time":"2026-10-25T10:00:00Z","type":"` + cloudevents.TypeCPTScheduleChanged + `"}`)
+		`"subject":"PICK","time":"2026-10-25T10:00:00Z","type":"` + cloudevents.TypeProcessPathCreated + `"}`)
 	c, proj := newFuzzConsumer()
-	if err := c.HandleMessage(t.Context(), raw); !errors.Is(err, cloudevents.ErrNotCloudEvent) {
-		t.Fatalf("HandleMessage = %v, want an error wrapping ErrNotCloudEvent (poison, never retried)", err)
+	if err := c.HandleMessage(t.Context(), raw); err != nil {
+		t.Fatalf("HandleMessage = %v, want nil: a valid event with a huge number in data is delivered", err)
 	}
-	if len(proj.calls) != 0 {
-		t.Fatalf("a rejected message reached the projection: %+v", proj.calls)
+	if len(proj.calls) != 1 || proj.calls[0].eventId != "0" || proj.calls[0].method != "created" {
+		t.Fatalf("projection calls = %+v, want exactly one created for event 0", proj.calls)
 	}
 }

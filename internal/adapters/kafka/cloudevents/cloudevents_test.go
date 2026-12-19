@@ -92,10 +92,9 @@ func TestContentTypeHeader(t *testing.T) {
 	}
 }
 
-// A number in `data` that overflows float64 (1e700) makes the SDK's JSON reader fail the whole envelope when `data` is
-// read before `datacontenttype` (the order json.Marshal of a map gives). Whatever the key order, a failed decode is the
-// deterministic poison error: consumers dead-letter it and never retry it (nightly fuzz finding).
-func TestDecodeOverflowingNumberIsPoisonNotRetryable(t *testing.T) {
+// A number in `data` that overflows float64 (1e700) used to make the SDK's JSON reader fail the whole envelope (nightly
+// fuzz finding). Decode now delivers the event whatever the key order (harness-template decision 0003).
+func TestDecodeOverflowingNumberIsDelivered(t *testing.T) {
 	const head = `"specversion":"1.0","id":"0","source":"/s","type":"t","time":"2026-10-25T10:00:00Z"`
 	for name, raw := range map[string]string{
 		"data before datacontenttype": `{"data":1e700,"datacontenttype":"application/json",` + head + `}`,
@@ -103,13 +102,13 @@ func TestDecodeOverflowingNumberIsPoisonNotRetryable(t *testing.T) {
 		"no datacontenttype":          `{` + head + `,"data":[1e700]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := cloudevents.Decode([]byte(raw)); err != nil && !errors.Is(err, cloudevents.ErrNotCloudEvent) {
-				t.Fatalf("Decode error %v does not wrap ErrNotCloudEvent: a consumer would treat it as retryable", err)
+			e, err := cloudevents.Decode([]byte(raw))
+			if err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			if e.ID() != "0" || len(e.Data()) == 0 {
+				t.Fatalf("event lost its id or data: %s", e.String())
 			}
 		})
-	}
-	// the nightly input itself is rejected, not accepted
-	if _, err := cloudevents.Decode([]byte(`{"data":1e700,"datacontenttype":"application/json",` + head + `}`)); !errors.Is(err, cloudevents.ErrNotCloudEvent) {
-		t.Fatalf("the nightly input must be rejected as ErrNotCloudEvent, got %v", err)
 	}
 }
