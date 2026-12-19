@@ -27,7 +27,9 @@ func newFuzzConsumer() (*inboundkafka.AnalyticsConsumer, *fakeProjection) {
 }
 
 // FuzzConsumersAnalyticsEventData wraps ANY data payload in a valid CloudEvents 1.0 envelope. With never-failing fakes the
-// consumer never panics and always answers nil (the payload is not read: only id, type and time are). A projecting
+// consumer never panics and always answers nil (the payload is not read: only id, type and time are), with one
+// documented poison exception, exactly ErrNotCloudEvent (the run loop dead-letters it, never retries): a blank id. A
+// number beyond float64 inside data is NOT an exception any more: Decode delivers it (harness-template decision 0003). A projecting
 // type reaches exactly the matching projection method once with the envelope id, any other type reaches none, and a
 // redelivery of the same event is a no-op.
 func FuzzConsumersAnalyticsEventData(f *testing.F) {
@@ -47,8 +49,8 @@ func FuzzConsumersAnalyticsEventData(f *testing.F) {
 		}
 		c, proj := newFuzzConsumer()
 		if err := c.HandleMessage(t.Context(), raw); err != nil {
-			if strings.TrimSpace(id) == "" && errors.Is(err, cloudevents.ErrNotCloudEvent) {
-				return // a blank id is not a valid CloudEvent (id MUST be non-empty): classified poison
+			if documentedPoison(id, data, err) {
+				return
 			}
 			t.Fatalf("HandleMessage returned %v for %s id %q data %q", err, spec.eventType, id, data)
 		}
@@ -63,6 +65,12 @@ func FuzzConsumersAnalyticsEventData(f *testing.F) {
 			t.Fatalf("redelivery: err %v, %d calls, want a no-op (%d calls)", err, len(proj.calls), wantCalls)
 		}
 	})
+}
+
+// documentedPoison reports whether err is the one documented classified-poison rejection of a well-formed envelope:
+// a blank id (id MUST be non-empty).
+func documentedPoison(id string, _ []byte, err error) bool {
+	return errors.Is(err, cloudevents.ErrNotCloudEvent) && strings.TrimSpace(id) == ""
 }
 
 // fuzzEnvelope wraps data (as JSON when valid, else as a string) in a CloudEvents 1.0 structured-mode envelope.

@@ -91,3 +91,24 @@ func TestContentTypeHeader(t *testing.T) {
 		t.Fatalf("header = %s: %s", h.Key, h.Value)
 	}
 }
+
+// A number in `data` that overflows float64 (1e700) used to make the SDK's JSON reader fail the whole envelope (nightly
+// fuzz finding). Decode now delivers the event whatever the key order (harness-template decision 0003).
+func TestDecodeOverflowingNumberIsDelivered(t *testing.T) {
+	const head = `"specversion":"1.0","id":"0","source":"/s","type":"t","time":"2026-10-25T10:00:00Z"`
+	for name, raw := range map[string]string{
+		"data before datacontenttype": `{"data":1e700,"datacontenttype":"application/json",` + head + `}`,
+		"data after datacontenttype":  `{"datacontenttype":"application/json",` + head + `,"data":1e700}`,
+		"no datacontenttype":          `{` + head + `,"data":[1e700]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, err := cloudevents.Decode([]byte(raw))
+			if err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			if e.ID() != "0" || len(e.Data()) == 0 {
+				t.Fatalf("event lost its id or data: %s", e.String())
+			}
+		})
+	}
+}
