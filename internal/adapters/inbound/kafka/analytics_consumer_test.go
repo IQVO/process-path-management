@@ -190,3 +190,18 @@ func TestAnalyticsConsumer_IgnoresUnknownEventType(t *testing.T) {
 		t.Error("non-projecting event should not be marked processed")
 	}
 }
+
+// Nightly fuzz finding (harness-template decision 0003): a data number that overflows float64 used to make the
+// CloudEvents SDK fail the envelope, so the event was dead-lettered. Decode now delivers it: the consumer, which never
+// reads data, answers nil. A projecting type is applied exactly once.
+func TestAnalyticsConsumer_OverflowingDataNumberIsDelivered(t *testing.T) {
+	raw := []byte(`{"data":1e700,"datacontenttype":"application/json","id":"0","source":"/s","specversion":"1.0",` +
+		`"subject":"PICK","time":"2026-10-25T10:00:00Z","type":"` + cloudevents.TypeProcessPathCreated + `"}`)
+	c, proj := newFuzzConsumer()
+	if err := c.HandleMessage(t.Context(), raw); err != nil {
+		t.Fatalf("HandleMessage = %v, want nil: a valid event with a huge number in data is delivered", err)
+	}
+	if len(proj.calls) != 1 || proj.calls[0].eventId != "0" || proj.calls[0].method != "created" {
+		t.Fatalf("projection calls = %+v, want exactly one created for event 0", proj.calls)
+	}
+}
