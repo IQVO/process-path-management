@@ -1,0 +1,4 @@
+go test fuzz v1
+byte('\x18')
+string("0")
+[]byte("1e1000")
