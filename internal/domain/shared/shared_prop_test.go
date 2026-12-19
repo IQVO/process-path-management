@@ -12,9 +12,9 @@ import (
 
 var propDemandSources = []string{"CUSTOMER_ORDER", "STOCK_TRANSFER", "SLOT_RELOCATION", "INVENTORY_CONTROL", "REPLENISHMENT"}
 
-// TestParseIntakeAcceptsExactlyDistinctKnownSources: a list parses iff every entry is a known demand source and no
+// TestParseIntakeAcceptsExactlyDistinctKnownSourcesProp: a list parses iff every entry is a known demand source and no
 // entry repeats; the result is the same set in canonical (sorted) order whatever the input order.
-func TestParseIntakeAcceptsExactlyDistinctKnownSources(t *testing.T) {
+func TestParseIntakeAcceptsExactlyDistinctKnownSourcesProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		// mostly known values (so duplicates are common), sometimes corrupted ones
 		entry := rapid.SampledFrom(propDemandSources)
@@ -50,9 +50,9 @@ func TestParseIntakeAcceptsExactlyDistinctKnownSources(t *testing.T) {
 	})
 }
 
-// TestIntakeRoundTripsAndIsOrderInsensitive: Strings() is a valid input of ParseIntake that gives an equal intake,
+// TestIntakeRoundTripsAndIsOrderInsensitiveProp: Strings() is a valid input of ParseIntake that gives an equal intake,
 // and any permutation of the same distinct sources gives an equal intake.
-func TestIntakeRoundTripsAndIsOrderInsensitive(t *testing.T) {
+func TestIntakeRoundTripsAndIsOrderInsensitiveProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		values := rapid.SliceOfNDistinct(rapid.SampledFrom(propDemandSources), 0, len(propDemandSources), rapid.ID[string]).Draw(t, "values")
 		a, err := shared.ParseIntake(values)
@@ -71,8 +71,8 @@ func TestIntakeRoundTripsAndIsOrderInsensitive(t *testing.T) {
 	})
 }
 
-// TestIntakeValuesAreIsolatedFromTheirViews: mutating a slice returned by Sources/Strings never changes the intake.
-func TestIntakeValuesAreIsolatedFromTheirViews(t *testing.T) {
+// TestIntakeValuesAreIsolatedFromTheirViewsProp: mutating a slice returned by Sources/Strings never changes the intake.
+func TestIntakeValuesAreIsolatedFromTheirViewsProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		values := rapid.SliceOfNDistinct(rapid.SampledFrom(propDemandSources), 1, len(propDemandSources), rapid.ID[string]).Draw(t, "values")
 		in, err := shared.ParseIntake(values)
@@ -91,9 +91,9 @@ func TestIntakeValuesAreIsolatedFromTheirViews(t *testing.T) {
 	})
 }
 
-// TestParseDestinationLocationRoleAcceptsOnlyTheKnownRoles: Parse(String(x)) == x for the four values and every other
+// TestParseDestinationLocationRoleAcceptsOnlyTheKnownRolesProp: Parse(String(x)) == x for the four values and every other
 // string is rejected, so a persisted role is always one of the documented ones.
-func TestParseDestinationLocationRoleAcceptsOnlyTheKnownRoles(t *testing.T) {
+func TestParseDestinationLocationRoleAcceptsOnlyTheKnownRolesProp(t *testing.T) {
 	known := []string{"", "Drop", "WorkCenter", "Shipping"}
 	var nearMisses []string // every known role with one character dropped or one character added
 	for _, k := range known[1:] {
@@ -122,9 +122,9 @@ func TestParseDestinationLocationRoleAcceptsOnlyTheKnownRoles(t *testing.T) {
 	})
 }
 
-// TestEligibilityEqualIsAnEquivalenceAndCopiesItsInput: an eligibility equals a copy built from its own accessors, is
+// TestEligibilityEqualIsAnEquivalenceAndCopiesItsInputProp: an eligibility equals a copy built from its own accessors, is
 // equal to itself, and is unaffected by later changes to the slices and pointer it was built from.
-func TestEligibilityEqualIsAnEquivalenceAndCopiesItsInput(t *testing.T) {
+func TestEligibilityEqualIsAnEquivalenceAndCopiesItsInputProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		attrs := rapid.SliceOfN(rapid.StringMatching(`[a-z]{1,4}`), 0, 4)
 		req, excl := attrs.Draw(t, "required"), attrs.Draw(t, "excluded")

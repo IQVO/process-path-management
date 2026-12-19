@@ -46,7 +46,7 @@ delivery jobs (push to `main` only), not sensors.
 | `contract` | Schemathesis property-based contract tests over `apis/openapi.yaml` (`scripts/contract-test.sh`) | PR + push (develop, main) | yes by fleet policy (never merge red); not a required check |
 | `evals-tests` | agent evals: MCP evals (E1 schemas, E2 wire conformance, E3 behavioral) | PR + push (develop, main) | yes by fleet policy (never merge red); not a required check |
 | `integration` | `go test -tags=integration ./...` (testcontainers; real Postgres/Kafka where the package needs them) | PR + push (develop, main) | yes (required check) |
-| `mutation-fast` | gremlins (`gremlins unleash ./internal/domain`), thresholds in `.gremlins.yaml` | PR + push (develop, main) | yes (required check) |
+| `mutation-fast` | gremlins per package of `MUTATION_FAST_PKGS` (`make mutation-fast`: cptschedule, processflow, processpath, shared), thresholds in `.gremlins.yaml` | PR + push (develop, main) | yes (required check) |
 | `mutation` | gremlins over the full domain layer (`gremlins unleash ./internal/domain`) | weekly schedule (Mon 06:00 UTC) + manual dispatch | no (advisory; opens a `harness:red` issue on failure) |
 | `drift` | continuous drift: deadcode, `go mod tidy -diff`, knip (web/), coverage-quality (high coverage + surviving mutant) | weekly schedule (Mon 06:00 UTC) + manual dispatch | no (advisory; opens a `harness:red` issue on failure) |
 | `api-lint` | Spectral (`.spectral.yaml` / `.spectral.asyncapi.yaml`, `--fail-severity=warn`) over `apis/openapi.yaml`, `apis/openapi-reports.yaml`, `apis/asyncapi.yaml` | PR + push (develop, main) | yes (required check) |
@@ -146,8 +146,8 @@ logic were subtly wrong (`>=` to `>`, a negated boolean, a swapped operand). 100
 mutant means a test walks the path but asserts nothing about it — the failure mode the `drift` job's
 coverage-quality check is built to catch.
 
-In this repo: `mutation-fast` runs `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`; `mutation` runs `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`.
-This domain is small (one aggregate, `internal/domain/processpath`), so `mutation-fast` already covers the whole domain on every PR; the weekly `mutation` job runs the same scope on a schedule against `develop` and owns the `harness:red` loop.
+In this repo: `mutation-fast` runs `make mutation-fast` (one `gremlins unleash <pkg> --workers 1 --timeout-coefficient 30` per package of the Makefile's `MUTATION_FAST_PKGS`: every class-A aggregate package plus `shared`); `mutation` runs `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`.
+Each aggregate package (`cptschedule`, `processflow`, `processpath`) and `shared` is gated on its own on every PR (MUTATION.md has the per-package numbers); the weekly `mutation` job runs the whole domain on a schedule against `develop` and owns the `harness:red` loop.
 
 **gremlins fails when the measured value is `<=` the configured threshold** (not `<`) — see `.gremlins.yaml`.
 Always measure first, then set the threshold strictly below what you measured; never copy a sibling repo's

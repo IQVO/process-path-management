@@ -11,6 +11,11 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...,./internal/analytics/...
 COVERAGE_THRESHOLD := 90
 
+# Every class-A aggregate package (PBT.md "Model-based coverage") plus the shared
+# value objects: each is mutated on its own on every PR (mutation-fast, CI runs
+# `make mutation-fast`), so a weak package cannot hide behind the domain-wide score.
+MUTATION_FAST_PKGS := ./internal/domain/cptschedule ./internal/domain/processflow ./internal/domain/processpath ./internal/domain/shared
+
 .DEFAULT_GOAL := help
 
 .PHONY: help build vet fmt fmt-check lint test coverage bdd arch-test integration mutation mutation-fast api-lint vuln contract chart-test check check-all
@@ -29,8 +34,8 @@ help:
 	@echo "  bdd               go test ./... -run TestFeatures -v (godog/Gherkin)"
 	@echo "  arch-test         go test ./internal/architecture/... -v"
 	@echo "  integration       go test -tags=integration ./... -race -count=1 (needs Docker; testcontainers)"
-	@echo "  mutation-fast     gremlins unleash ./internal/domain — CI's blocking job (only ~11 mutants here, so full-domain IS the fast subset)"
-	@echo "  mutation          alias for mutation-fast (see .gremlins.yaml)"
+	@echo "  mutation-fast     gremlins unleash per package of MUTATION_FAST_PKGS — CI's blocking job"
+	@echo "  mutation          gremlins unleash ./internal/domain — the weekly scheduled job's scope"
 	@echo "  api-lint          Spectral lint on openapi.yaml, openapi-reports.yaml and asyncapi.yaml"
 	@echo "  vuln              Known CVEs in the dependency graph and the Go stdlib"
 	@echo "  prop           property tests (rapid) at 1000 checks per property"
@@ -110,12 +115,21 @@ mutation-fast:
 		echo "  go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0"; \
 		exit 1; \
 	fi
-	gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30
+	@for p in $(MUTATION_FAST_PKGS); do \
+		echo "== gremlins unleash $$p"; \
+		gremlins unleash "$$p" --workers 1 --timeout-coefficient 30 || exit 1; \
+	done
 
-# Alias: CI's only mutation job is called mutation-fast (this repo's whole
-# domain is small enough — ~11 mutants — that the "fast" subset already IS
-# the full domain run, unlike bigger repos that split mutation-fast/mutation).
-mutation: mutation-fast
+# The whole domain layer in one run: what the weekly `mutation` job in
+# .github/workflows/scheduled.yml runs (see MUTATION.md).
+mutation:
+	@if ! command -v gremlins >/dev/null 2>&1; then \
+		echo "gremlins is not installed."; \
+		echo "install the version CI pins with:"; \
+		echo "  go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0"; \
+		exit 1; \
+	fi
+	gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30
 
 api-lint:
 	@if ! command -v spectral >/dev/null 2>&1; then \

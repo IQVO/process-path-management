@@ -271,15 +271,14 @@ jobs:
   # ============================================================
   # Fast, BLOCKING mutation subset: runs on every push/PR so a drop in test
   # quality (tests that execute but stop asserting) is caught immediately.
-  # Subset = ./internal/domain/processpath, the ProcessPath aggregate — the
-  # entire domain layer today (there is no second aggregate to split a
-  # "fast subset" away from, unlike labor-performance's
-  # standard/performance split). Thresholds/workers/timeout come from
-  # .gremlins.yaml, so this job and `go run .../gremlins ... unleash
-  # ./internal/domain` locally agree.
+  # Subset = every class-A aggregate package (cptschedule, processflow,
+  # processpath) plus shared, one `gremlins unleash` per package so a weak
+  # package cannot hide behind the domain-wide score. The list is the
+  # Makefile's MUTATION_FAST_PKGS (single source; PBT.md "Model-based
+  # coverage", MUTATION.md). Thresholds come from .gremlins.yaml.
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -287,8 +286,8 @@ jobs:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-      - name: Mutation testing (domain layer)
-        run: gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30
+      - name: Mutation testing (every class-A domain package, one run each)
+        run: make mutation-fast
 
   # ============================================================
   # CLASSIFICATION: LINTERS & STATIC ANALYSIS (API contracts)

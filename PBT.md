@@ -26,21 +26,65 @@
 | `TestCursorRoundTripProp` | `internal/adapters/inbound/http/page` | TestCursorRoundTripProp: Decode(Encode(p)) == p for every position with a non-empty id. |
 | `TestPagesConcatenateToTheFullListProp` | `internal/adapters/inbound/http/page` | TestPagesConcatenateToTheFullListProp: walking a keyset-ordered collection page by page returns every row once, in order, never more than `limit` per page, and ends on a page without a cursor. |
 | `TestLimitProp` | `internal/adapters/inbound/http/page` | TestLimitProp: Limit accepts exactly the integers 1..MaxLimit and rejects everything else. |
-| `TestCatalogueFollowsItsModel` | `internal/application/usecases` | TestCatalogueFollowsItsModel runs random sequences of path, flow and schedule commands through the real use cases and checks every outcome and published event against an oracle, plus the cross-aggregate rule that nothing live ever |
-| `TestListPathsWalksEveryPageOnce` | `internal/application/usecases` | TestListPathsWalksEveryPageOnce: Execute returns every stored path exactly once, in id order, for catalogues that span none, one, two or three internal pages and for both the active-only and the full view. |
-| `TestListProcessFlowsWalksEveryPageOnce` | `internal/application/usecases` | TestListProcessFlowsWalksEveryPageOnce is the same property for flows. |
-| `TestProcessFlowFollowsItsModel` | `internal/domain/processflow` | TestProcessFlowFollowsItsModel runs random Revise / Retire sequences against the oracle above. |
-| `TestValidateDefinitionAgreesWithDefine` | `internal/domain/processflow` | TestValidateDefinitionAgreesWithDefine: the standalone validator and Define accept and refuse exactly the same definitions with the same error. |
-| `TestParseIntakeAcceptsExactlyDistinctKnownSources` | `internal/domain/shared` | TestParseIntakeAcceptsExactlyDistinctKnownSources: a list parses iff every entry is a known demand source and no entry repeats; the result is the same set in canonical (sorted) order whatever the input order. |
-| `TestIntakeRoundTripsAndIsOrderInsensitive` | `internal/domain/shared` | TestIntakeRoundTripsAndIsOrderInsensitive: Strings() is a valid input of ParseIntake that gives an equal intake, and any permutation of the same distinct sources gives an equal intake. |
-| `TestIntakeValuesAreIsolatedFromTheirViews` | `internal/domain/shared` | TestIntakeValuesAreIsolatedFromTheirViews: mutating a slice returned by Sources/Strings never changes the intake. |
-| `TestParseDestinationLocationRoleAcceptsOnlyTheKnownRoles` | `internal/domain/shared` | TestParseDestinationLocationRoleAcceptsOnlyTheKnownRoles: Parse(String(x)) == x for the four values and every other string is rejected, so a persisted role is always one of the documented ones. |
-| `TestEligibilityEqualIsAnEquivalenceAndCopiesItsInput` | `internal/domain/shared` | TestEligibilityEqualIsAnEquivalenceAndCopiesItsInput: an eligibility equals a copy built from its own accessors, is equal to itself, and is unaffected by later changes to the slices and pointer it was built from. |
-| `TestProcessPathFollowsItsModel` | `internal/domain/processpath` | TestProcessPathFollowsItsModel runs random Revise / Deactivate sequences (valid, invalid, no-op and post-deactivation revisions) against the oracle above. |
-| `TestDefineRejectsExactlyTheBrokenRules` | `internal/domain/processpath` | TestDefineRejectsExactlyTheBrokenRules: Define accepts a definition iff every rule holds, reports the first broken one in the documented order (id, prefix, capabilities, role, cycle time) and starts Active at version 1. |
-| `TestNewCutoffLocalTimeIsExactlyHHMM` | `internal/domain/cptschedule` | TestNewCutoffLocalTimeIsExactlyHHMM: the 24-hour HH:MM form is accepted for every valid time and for nothing else, whatever the other (valid) fields are. |
-| `TestNewCutoffReportsTheFirstBrokenRule` | `internal/domain/cptschedule` | TestNewCutoffReportsTheFirstBrokenRule: the checks run in the documented order and a cutoff is accepted iff all hold; an accepted cutoff does not alias the caller's slices. |
-| `TestCPTScheduleFollowsItsModel` | `internal/domain/cptschedule` | TestCPTScheduleFollowsItsModel runs random Revise sequences (valid, invalid, duplicate cptIds, no-op) against the oracle above. |
+| `TestCatalogueServiceModelProp` (+ `...Coverage`) | `internal/application/usecases` | The application model: random sequences of the six write use cases plus a `retry` of the previous command over the in-memory adapters; every answer, every store and every CloudEvent on the wire (real `kafka.Encode` + `cloudevents.Decode`: type, subject, time, payload, count, unique id) match the model, and nothing live refers to a missing or deactivated path. |
+| `TestListPathsWalksEveryPageOnceProp` | `internal/application/usecases` | Execute returns every stored path exactly once, in id order, for catalogues that span none, one, two or three internal pages and for both the active-only and the full view. |
+| `TestListProcessFlowsWalksEveryPageOnceProp` | `internal/application/usecases` | The same property for flows. |
+| `TestProcessFlowModelProp` (+ `...Coverage`) | `internal/domain/processflow` | Model-based: Revise / Retire (same, renamed, retyped, added, dropped, reordered, fresh, one rule broken, after retirement) against the model: returns, errors, version, every event builder, reader copies, Rehydrate(getters). |
+| `TestValidateDefinitionAgreesWithDefineProp` | `internal/domain/processflow` | The standalone validator and Define accept and refuse exactly the same definitions with the same error. |
+| `TestParseIntakeAcceptsExactlyDistinctKnownSourcesProp` | `internal/domain/shared` | A list parses iff every entry is a known demand source and no entry repeats; the result is the same set in canonical (sorted) order whatever the input order. |
+| `TestIntakeRoundTripsAndIsOrderInsensitiveProp` | `internal/domain/shared` | Strings() is a valid input of ParseIntake that gives an equal intake, and any permutation of the same distinct sources gives an equal intake. |
+| `TestIntakeValuesAreIsolatedFromTheirViewsProp` | `internal/domain/shared` | Mutating a slice returned by Sources/Strings never changes the intake. |
+| `TestParseDestinationLocationRoleAcceptsOnlyTheKnownRolesProp` | `internal/domain/shared` | Parse(String(x)) == x for the four values and every other string is rejected. |
+| `TestEligibilityEqualIsAnEquivalenceAndCopiesItsInputProp` | `internal/domain/shared` | An eligibility equals a copy built from its own accessors, is equal to itself, and is unaffected by later changes to the slices and pointer it was built from. |
+| `TestProcessPathModelProp` (+ `...Coverage`) | `internal/domain/processpath` | Model-based: Revise / Deactivate (no-op, one field changed, fresh, one rule broken, after deactivation) against the model: returns, errors, every getter, reader copies, Rehydrate(getters), construction rules. |
+| `TestDefineRejectsExactlyTheBrokenRulesProp` | `internal/domain/processpath` | Define accepts a definition iff every rule holds, reports the first broken one in the documented order (id, prefix, capabilities, role, cycle time) and starts Active at version 1. |
+| `TestNewCutoffLocalTimeIsExactlyHHMMProp` | `internal/domain/cptschedule` | The 24-hour HH:MM form is accepted for every valid time and for nothing else. |
+| `TestNewCutoffReportsTheFirstBrokenRuleProp` | `internal/domain/cptschedule` | The checks run in the documented order and a cutoff is accepted iff all hold; an accepted cutoff does not alias the caller's slices. |
+| `TestCPTScheduleModelProp` (+ `...Coverage`) | `internal/domain/cptschedule` | Model-based: Revise (same, one field of one cutoff changed, cutoffs added/dropped/moved, new zone, fresh, one rule broken) against the model: returns, errors, the CPTScheduleChanged payload, AllEligiblePathIds, reader copies, Rehydrate(getters). |
+
+## Model-based coverage
+
+Standard: `.claude/rules/fleet/property-and-fuzz-testing.md` section 2 (wave 2). Classes: A stateful aggregate
+(model-based test), B pure policy / value object (stateless properties), C projection (replay), D untrusted-input
+decoder (fuzz), E nothing to test.
+
+| Package | Class | Test | What the model checks |
+|---|---|---|---|
+| `internal/domain/processpath` | A (`Revise`, `Deactivate`) | `TestProcessPathModelProp`, `TestProcessPathModelPropCoverage` | Revise: status first (`ErrPathDeactivated`), then exactly one injected rule (empty prefix, upper case, no capabilities, cycle time 0 / negative, with the 1ns boundary drawn as valid); no-op vs change predicted from the model's own record; every getter as one view; Deactivate idempotent; reader copies (capabilities, eligibility slices and pointer) and the caller's slices after the call cannot reach the path; `Rehydrate(getters)` equals the model. |
+| `internal/domain/cptschedule` | A (`Revise`; `NewCutoff`/`Define` build it) | `TestCPTScheduleModelProp`, `TestCPTScheduleModelPropCoverage` | Revise: one injected rule (empty zone, unknown zone, no cutoffs, duplicate cptId) or no-op/change by an ordered list comparison; `ToSnapshot` (the CPTScheduleChanged payload) equals the event built from the model after every step; `AllEligiblePathIds` = the model's sorted distinct union; caller, reader and event copies cannot reach the schedule; `Rehydrate(getters)`. |
+| `internal/domain/processflow` | A (`Revise`, `Retire`) | `TestProcessFlowModelProp`, `TestProcessFlowModelPropCoverage` | Revise: retired first (`ErrFlowRetired`), then one injected rule (empty name, no stages, the zero `Stage{}` at any position, duplicate path); version = 1 + accepted changes; `RevisedEvent` / `RetiredEvent` / `DefinedEvent` / `Snapshot` equal the model state; `StagePathIds` in stage order; reader and caller copies; `Rehydrate(getters)`. |
+| `internal/domain/shared` | B (value objects: `Intake`, `Eligibility`, `DestinationLocationRole`) | wave-1 `shared_prop_test.go` (renamed with `Prop`) | Round trip, order independence, canonical order, isolation from views, equivalence of `Equal`. Already complete; nothing added. |
+| `internal/application/usecases` | application model | `TestCatalogueServiceModelProp`, `TestCatalogueServiceModelPropCoverage` | See the properties table. The wave-1 `TestCatalogueFollowsItsModel` (local fakes, event kinds only) is replaced by it. |
+
+Notes:
+
+- No class C or D package under `internal/domain`: the decoders (REST bodies, path ids, cursor, MCP and A2A
+  arguments, the analytics consumer) are already fuzzed (table above), and the projections live in
+  `internal/analytics` / the projector, outside this wave's scope.
+- Generators draw the NEXT VALID command and inject at most one fault from an enum (the fault names the expected
+  refusal), so every refusal kind is drawn often at rapid's default 100 checks; absorbing commands (Deactivate,
+  Retire) get one menu key against three revise keys. Each `...Coverage` twin ran `-count=200` with 0 misses; the
+  application twin pools three `rapid.Check` runs (about 30 required outcomes) and logs the counts.
+- Idempotency at the application layer: the PUT-shaped commands (revise, deactivate, define flow, retire, define
+  schedule) are idempotent by method, so the model's `retry` action re-sends the previous command unchanged and
+  requires the same answer with no second event. The POST `Idempotency-Key` middleware
+  (`internal/adapters/inbound/http/idempotency.go`) is bound to `*pgxpool.Pool` and has no in-memory store, so its
+  replay classes stay with the integration tests.
+- The application model imports `adapters/outbound/memory` and `adapters/outbound/kafka` (test code only, package
+  `usecases_test`), against the comment in `fakes_test.go` that use-case tests use local fakes: the wave-2 standard
+  asks for the in-memory adapters and the real encoder so the CloudEvents on the wire are checked. Still local
+  only: no sibling context is called.
+- Every new property was proved by hand mutation (21 mutants over the three aggregates and five use cases, e.g. a
+  dropped `updatedAt`/`version++`, aliasing of the caller's or reader's slice, `stagesEqual` comparing only the
+  path, a missing in-active-flow guard, a revise that publishes on a no-op, a Defined event published as Revised):
+  all failed and shrank, then were reverted.
+
+Findings of this wave:
+
+- All 15 wave-1 rapid tests in `internal/domain/*` and `internal/application/usecases` had no `Prop` in their
+  name, so `make prop` / the `prop-fuzz` CI job (`-run Prop`, 1000 checks) never ran them: 11 renamed (tests
+  only), the 4 model tests replaced by the `...ModelProp` tests above.
+- No production defect found: every hand mutant was killed and the model agreed with the aggregates and use cases.
 
 ## Not covered, and why
 
