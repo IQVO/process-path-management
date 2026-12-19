@@ -190,3 +190,17 @@ func TestAnalyticsConsumer_IgnoresUnknownEventType(t *testing.T) {
 		t.Error("non-projecting event should not be marked processed")
 	}
 }
+
+// Nightly fuzz finding: a data number that overflows float64 makes the CloudEvents SDK fail the envelope. The consumer
+// answers the classified poison error (the run loop dead-letters it), touches nothing and never answers a plain error.
+func TestAnalyticsConsumer_OverflowingDataNumberIsPoison(t *testing.T) {
+	raw := []byte(`{"data":1e700,"datacontenttype":"application/json","id":"0","source":"/s","specversion":"1.0",` +
+		`"subject":"PICK","time":"2026-10-25T10:00:00Z","type":"` + cloudevents.TypeCPTScheduleChanged + `"}`)
+	c, proj := newFuzzConsumer()
+	if err := c.HandleMessage(t.Context(), raw); !errors.Is(err, cloudevents.ErrNotCloudEvent) {
+		t.Fatalf("HandleMessage = %v, want an error wrapping ErrNotCloudEvent (poison, never retried)", err)
+	}
+	if len(proj.calls) != 0 {
+		t.Fatalf("a rejected message reached the projection: %+v", proj.calls)
+	}
+}
