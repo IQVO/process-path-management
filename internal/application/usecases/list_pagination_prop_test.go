@@ -31,9 +31,9 @@ func propWantIDs[T any](activeOnly bool, all, active []T) []T {
 	return all
 }
 
-// TestListPathsWalksEveryPageOnce: Execute returns every stored path exactly once, in id order, for catalogues that
+// TestListPathsWalksEveryPageOnceProp: Execute returns every stored path exactly once, in id order, for catalogues that
 // span none, one, two or three internal pages and for both the active-only and the full view.
-func TestListPathsWalksEveryPageOnce(t *testing.T) {
+func TestListPathsWalksEveryPageOnceProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		repo := newFakeRepo()
 		all, active := propSeedPaths(t, repo, propCatalogueSize(t))
@@ -75,8 +75,8 @@ func propSeedPaths(t *rapid.T, repo *fakeRepo, n int) (all, active []shared.Path
 	return all, active
 }
 
-// TestListProcessFlowsWalksEveryPageOnce is the same property for flows.
-func TestListProcessFlowsWalksEveryPageOnce(t *testing.T) {
+// TestListProcessFlowsWalksEveryPageOnceProp is the same property for flows.
+func TestListProcessFlowsWalksEveryPageOnceProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		repo := newFakeFlowRepo()
 		all, active := propSeedFlows(t, repo, propCatalogueSize(t))

@@ -2,7 +2,10 @@
 #
 # gremlins (github.com/go-gremlins/gremlins, pinned to v0.6.0 in CI) reads this
 # file automatically from the Go module root, so the `mutation-fast` CI job
-# and the local `make mutation` target agree on settings.
+# (`make mutation-fast`: one run per package of the Makefile's
+# MUTATION_FAST_PKGS, every class-A aggregate plus shared) and the weekly
+# `make mutation` (the whole domain) agree on settings. Per-package numbers:
+# MUTATION.md.
 #
 # Mutation testing is the sensor that tells us whether the tests actually
 # ASSERT rather than merely execute. The threshold below turns it into a
