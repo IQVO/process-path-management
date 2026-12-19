@@ -17,7 +17,8 @@ description: The process-path-management test pyramid as it exists in this repos
 | Integration | 26 files tagged `//go:build integration` (25 under `internal/adapters/...`, plus `internal/application/usecases/usecases_wiring_integration_test.go`) | Each test starts its own Postgres 16 and/or Kafka with testcontainers-go; no `DATABASE_URL`, no compose | `make integration` (needs Docker) |
 | Architecture fitness | `internal/architecture/` | Static checks over the source tree and import graph | `make arch-test` |
 | MCP evals | `internal/adapters/inbound/mcp/eval_*_test.go`, `evalsuite_test.go`, `testdata/features/mcp_tools.feature` (14 scenarios) | In-process MCP client/server sessions | `go test ./internal/adapters/inbound/mcp/... -race -run '^TestEval\|^TestMCPEvalSuite' -v` |
-| Mutation | `.gremlins.yaml` | gremlins `v0.6.0` over `./internal/domain` | `make mutation-fast` (alias `make mutation`) |
+| Mutation | `.gremlins.yaml`, `MUTATION.md` | gremlins `v0.6.0`, one run per package of the Makefile's `MUTATION_FAST_PKGS` (`cptschedule`, `processflow`, `processpath`, `shared` under `./internal/domain`) on every PR; the whole `./internal/domain` weekly | `make mutation-fast` (PR set), `make mutation` (whole domain) |
+| Property, model-based, fuzz | `*_prop_test.go`, `Fuzz*`; `PBT.md` | rapid properties and model-based tests (see "Model-based tests" below), every `Fuzz*` target for 10 s in CI | `make prop`, `make fuzz-smoke` |
 | Chart | `charts/process-path-management/tests/render_test.sh`, `test_service_selectors.py` | `helm template` assertions: the api Deployment mounts the ConfigMap via `envFrom` (D14), `OUTBOX_MAX_ATTEMPTS` (ADR 0030), a zero housekeeping interval, the analytics pods' `LOG_LEVEL`/`ENVIRONMENT`/`SERVICE_VERSION` (ADR 0029); each Service selects exactly one Deployment | `make chart-test` (helm + PyYAML) |
 | Frontend | `web/` | ESLint, `tsc -b`, the remote's own tests, Vite build | `cd web && npm run lint && npx tsc -b && npm test && npm run build` |
 
@@ -133,10 +134,29 @@ scenarios from `mcp_tools.feature`). See
 `.gremlins.yaml`: `workers: 1`, `timeout-coefficient: 30`, thresholds
 `efficacy: 99` and `mutant-coverage: 99` (gremlins fails when the measured
 value is at or below the threshold, so any surviving mutant fails the job).
-When the thresholds were set (2026-09-05) the domain produced 11 mutants,
-all in `internal/domain/processpath`, all killed. The README records a
-re-measurement on 2026-09-25, after `cptschedule` and `shared` joined the
-domain layer: 63 mutants, all killed.
+`make mutation-fast` (the blocking CI `mutation-fast` job) runs
+`gremlins unleash <pkg> --workers 1 --timeout-coefficient 30` once per package
+of the Makefile's `MUTATION_FAST_PKGS`: every class-A aggregate package
+(`cptschedule`, `processflow`, `processpath`) plus `shared`, so a weak package
+cannot hide behind the domain-wide score. `make mutation` (the weekly
+`mutation` job of `scheduled.yml`, which opens or closes a `harness:red` issue)
+runs the whole `./internal/domain` once. Measured 2026-12-19 (`MUTATION.md`):
+cptschedule 39 mutants, processflow 16, processpath 16, shared 16, the whole
+domain 87, all killed, 100 % efficacy and mutator coverage; no surviving or
+equivalent mutant.
+
+### Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package
+(fleet rule `.claude/rules/fleet/property-and-fuzz-testing.md`). Each class-A
+aggregate has a rapid model-based test that runs random command sequences
+against an independent model and checks every return, error, event and getter:
+`TestProcessPathModelProp`, `TestCPTScheduleModelProp`,
+`TestProcessFlowModelProp`, plus `TestCatalogueServiceModelProp` for the
+application layer. Each has a `...Coverage` twin that fails when an action or
+refusal never ran. `make prop` runs every property test at 1000 checks per
+property (only the packages that import rapid); the CI `prop-fuzz` job runs it
+with `make fuzz-smoke`. These tests are what `mutation-fast` measures.
 
 ## Make targets
 
@@ -151,7 +171,10 @@ domain layer: 63 mutants, all killed.
 | `make bdd` | `go test ./... -run TestFeatures -v` |
 | `make arch-test` | `go test ./internal/architecture/... -v` |
 | `make integration` | `go build`, `go vet` and `go test -tags=integration ./... -race -count=1` |
-| `make mutation-fast` / `make mutation` | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30` |
+| `make mutation-fast` | `gremlins unleash <pkg> --workers 1 --timeout-coefficient 30` once per package of `MUTATION_FAST_PKGS` (`cptschedule`, `processflow`, `processpath`, `shared`) |
+| `make mutation` | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30` (the weekly scheduled run) |
+| `make prop` | every property test at 1000 checks per property (`scripts/prop.sh 1000`) |
+| `make fuzz-smoke` | every `Fuzz*` target for `FUZZTIME` (10 s) each |
 | `make api-lint` | Spectral on `apis/openapi.yaml` and `apis/openapi-reports.yaml` (`.spectral.yaml`) and `apis/asyncapi.yaml` (`.spectral.asyncapi.yaml`), `--fail-severity=warn` |
 | `make chart-test` | `bash charts/process-path-management/tests/render_test.sh` and `python3 charts/process-path-management/tests/test_service_selectors.py` |
 | `make vuln` | `govulncheck ./...` |
@@ -192,8 +215,9 @@ gate no workflow runs. Measured on this change: `Coverage: 98.7% (gate: 90%)`.
 
 ## CI (`.github/workflows/ci.yml`)
 
-Triggers: push and pull request to `main`, `develop`; weekly schedule
-(Monday 06:00 UTC); manual dispatch.
+Triggers: push and pull request to `main`, `develop`; manual dispatch. The
+weekly sensors (`mutation`, `drift`) live in `.github/workflows/scheduled.yml`
+(Monday 06:00 UTC and manual dispatch).
 
 | Job | Runs | When |
 | --- | --- | --- |
@@ -205,14 +229,16 @@ Triggers: push and pull request to `main`, `develop`; weekly schedule
 | `contract` | Schemathesis via `scripts/contract-test.sh` | every run |
 | `evals-tests` | `go test ./internal/adapters/inbound/mcp/... -race -run '^TestEval\|^TestMCPEvalSuite' -v` | every run |
 | `integration` | `go test -tags=integration ./... -race -count=1` (testcontainers on the runner's Docker) | every run |
-| `mutation-fast` | gremlins over `./internal/domain` | every run |
+| `mutation-fast` | `make mutation-fast`: gremlins once per package of `MUTATION_FAST_PKGS` | every run |
+| `prop-fuzz` | `make prop` and `make fuzz-smoke` | every run |
+| `mutation` (`scheduled.yml`) | `gremlins unleash ./internal/domain`; opens/closes a `harness:red` issue | schedule and dispatch only (advisory) |
 | `api-lint` | Spectral on the three specs | every run |
 | `vuln` | govulncheck `v1.8.0` | every run |
 | `arch-test` | `go test ./internal/architecture/... -v` | every run |
 | `docs-api-drift` | in `docs/`: `npm ci`, `npm run clean-api-docs:all && npm run gen-api-docs:all`, then fails on any `git status --porcelain` change under `docs/api-reference/rest` or `rest-reports` | every run |
 | `chart-tests` | helm `v3.16.4` + PyYAML `6.0.3`: `render_test.sh` and `test_service_selectors.py` | every run |
 | `web` | checks out warehouse-ui-kit `develop`, builds it, then lint, `tsc -b`, tests and build of `web/` | every run |
-| `drift` | deadcode, `go mod tidy -diff`, knip, coverage-quality; opens/closes a `harness:red` issue | schedule and dispatch only (advisory) |
+| `drift` (`scheduled.yml`) | deadcode, `go mod tidy -diff`, knip, coverage-quality; opens/closes a `harness:red` issue | schedule and dispatch only (advisory) |
 | `helm-lint` | `ct lint` on the chart | PRs into `main` only |
 | `trivy-scan` | builds the image, Trivy SARIF + blocking CRITICAL/HIGH gate | PRs into `main` only |
 | `docker-publish` | build, push to GHCR, cosign sign, SBOM attest | push to `main` only |

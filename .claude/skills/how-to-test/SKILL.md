@@ -21,7 +21,7 @@ because green tests can assert nothing.
    `./internal/domain/...,./internal/application/...`) — proves lines
    executed. Proves nothing about whether the test asserted the right
    thing.
-3. **Mutation testing** (`make mutation`/`mutation-fast`, gremlins) —
+3. **Mutation testing** (`make mutation-fast` per package, `make mutation` whole domain; gremlins) —
    proves the tests actually ASSERT, not merely execute. A mutant is a
    deliberately broken version of the code (`<` -> `<=`, `+` -> `-`,
    etc.); if the test suite still passes against the mutant, it
@@ -44,21 +44,25 @@ first-ever mutation run found 11 mutants total (all in
 the time) with ALL killed — zero survivors, zero not-covered, 100%
 efficacy and mutator coverage. `99` locks that in and fails the build the
 moment a single mutant survives. The domain tree has since grown to
-`processpath`, `cptschedule` and `shared`; re-measured 2026-09-25 it is
-**63 mutants, all killed** (100% efficacy and mutator coverage), so the
-threshold still holds. If a new domain package introduces a survivor, you
+`cptschedule`, `processflow`, `processpath` and `shared`; re-measured
+2026-12-19 per package (`MUTATION.md`) it is 39 + 16 + 16 + 16 mutants,
+**all killed** (100% efficacy and mutator coverage), so the threshold still
+holds. If a new domain package introduces a survivor, you
 may need to re-baseline the threshold in the SAME PR with a dated comment
 explaining why — never silently.
 
-CI enforces this as `mutation-fast`, scoped to `./internal/domain` (the
-entire domain layer, since there's no second aggregate to split a "fast
-subset" away from the way labor-performance splits standard/performance)
-— see `.github/workflows/ci.yml`'s `mutation-fast` job, which also runs
-weekly via `schedule: cron` independent of pushes. Locally:
+CI enforces this as `mutation-fast` (`make mutation-fast`): one
+`gremlins unleash <pkg>` per package of the Makefile's `MUTATION_FAST_PKGS`
+(every class-A aggregate package plus `shared`), so each package must pass
+the thresholds on its own. The weekly `mutation` job in
+`.github/workflows/scheduled.yml` runs `./internal/domain` as a whole
+(`make mutation`). A new domain package must be added to
+`MUTATION_FAST_PKGS`. Locally:
 
 ```bash
+make mutation-fast   # one run per MUTATION_FAST_PKGS package, as CI
 go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash \
-  ./internal/domain --workers 1 --timeout-coefficient 30
+  ./internal/domain/<pkg> --workers 1 --timeout-coefficient 30   # one package
 ```
 
 `workers: 1` and `timeout-coefficient: 30` in `.gremlins.yaml` are a
@@ -99,17 +103,16 @@ undetectable by ANY test whose values are all distinct — the mutation
 only diverges on an exact tie. Do NOT force an artificial tied-value
 fixture just to kill this; that pins an arbitrary, currently-unspecified
 tie-break order as if it were a real invariant, which is worse than an
-accepted near-equivalent survivor. This repo does not have a
-`MUTATION.md` triage file yet (check before assuming one exists) — if
-you hit a genuinely near-equivalent, undetectable mutant, create one
-documenting it rather than chasing it or silently lowering the 99%
-threshold.
+accepted near-equivalent survivor. This repo's `MUTATION.md` holds the
+per-package numbers (no survivor today) — if you hit a genuinely
+near-equivalent, undetectable mutant, document it there rather than
+chasing it or silently lowering the 99% threshold.
 
 ## Diagnosing a `mutation-fast` CI failure: diff against develop, don't chase every LIVED line
 
 ```bash
-gremlins unleash ./internal/domain          # on your branch
-git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain   # baseline
+gremlins unleash ./internal/domain/<pkg>    # on your branch: the package mutation-fast failed on (one run per package)
+git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain/<pkg>   # baseline
 ```
 
 Given this repo's baseline is zero survivors today, ANY new survivor on
@@ -158,7 +161,8 @@ locally per this repo's own Makefile comment structure — run those
 explicitly too:
 
 ```bash
-make mutation     # alias for mutation-fast
+make mutation-fast # gremlins per MUTATION_FAST_PKGS package (CI mutation-fast); make mutation = whole domain
+make prop         # property and model-based tests at 1000 checks (PBT.md)
 make vuln         # govulncheck ./...
 make api-lint     # spectral lint on both apis/openapi.yaml and apis/asyncapi.yaml
 make arch-test    # go test ./internal/architecture/... -v — also catches a reintroduced
