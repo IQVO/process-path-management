@@ -498,7 +498,9 @@ make check-all   # check + coverage (90% gate) + arch-test + bdd
 | `bdd` | `go test ./... -run TestFeatures -v` (godog/Gherkin) |
 | `arch-test` | `go test ./internal/architecture/... -v` (arch-go fitness) |
 | `integration` | `go build`/`go vet`/`go test -tags=integration ./... -race -count=1` (needs Docker: every Postgres and Kafka integration test boots its own container via testcontainers) |
-| `mutation-fast` / `mutation` | `gremlins unleash ./internal/domain` (see `.gremlins.yaml`) |
+| `mutation-fast` | gremlins once per package of `MUTATION_FAST_PKGS` (`cptschedule`, `processflow`, `processpath`, `shared`; CI `mutation-fast`, see `.gremlins.yaml`, `MUTATION.md`) |
+| `mutation` | `gremlins unleash ./internal/domain` (the weekly scheduled run) |
+| `prop` | property and model-based tests at 1000 checks (`PBT.md`) |
 | `api-lint` | Spectral on both specs |
 | `vuln` | `govulncheck ./...` |
 | `contract` | `scripts/contract-test.sh` — Schemathesis against `apis/openapi.yaml` (ADR 0025; needs `st` on PATH, not part of `check`) |
@@ -511,7 +513,7 @@ Additional verification surfaces, each with its own CI job:
 go test ./... -run TestFeatures -v                  # BDD (godog/Gherkin) — 153 Scenario/Scenario Outline definitions in 20 feature files (268 executed)
 go test ./internal/architecture/... -v               # arch-fitness (arch-go)
 go test -tags=integration ./... -race -count=1       # Postgres + Kafka integration (testcontainers)
-gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30   # mutation testing
+make mutation-fast                                   # mutation testing, one gremlins run per MUTATION_FAST_PKGS package
 helm lint charts/process-path-management
 spectral lint apis/openapi.yaml --ruleset .spectral.yaml --fail-severity=warn
 spectral lint apis/asyncapi.yaml --ruleset .spectral.asyncapi.yaml --fail-severity=warn
@@ -532,14 +534,15 @@ CI (`.github/workflows/ci.yml`) runs the full fleet-standard matrix:
 domain + application coverage gate), **`bdd`**, **`contract`**
 (Schemathesis, ADR 0025), **`evals-tests`** (MCP E1–E3 evals, ADR 0023),
 **`integration`** (testcontainers — no service container),
-**`mutation-fast`** (blocking, `./internal/domain`),
+**`mutation-fast`** (blocking, one gremlins run per package of `MUTATION_FAST_PKGS`),
+**`prop-fuzz`** (`make prop` + `make fuzz-smoke`),
 **`api-lint`** (Spectral against `apis/openapi.yaml`,
 `apis/openapi-reports.yaml` and `apis/asyncapi.yaml`), **`vuln`**
 (govulncheck), **`arch-test`** (arch-go and fitness tests),
 **`docs-api-drift`** (regenerates `docs/docs/api-reference/rest` and
 `rest-reports` from the two OpenAPI files and fails on any diff),
 **`chart-tests`** (`render_test.sh` + `test_service_selectors.py`), **`web`** (lint, typecheck, test and build of the `web/` remote),
-**`drift`** (advisory, weekly/manual only: deadcode, `go mod tidy -diff`,
+**`mutation`** and **`drift`** (`scheduled.yml`, advisory, weekly/manual only: the whole-domain gremlins run; deadcode, `go mod tidy -diff`,
 knip, coverage quality), **`helm-lint`**/**`trivy-scan`** (gated to
 pull-request-targeting-`main` only, per this fleet's convention —
 this repo has no `main`-targeting PR yet, so these two jobs are expected
@@ -553,10 +556,10 @@ architecture review on PRs into `develop`, never blocking), and
 deploys it to GitHub Pages on pushes to `develop` that touch `docs/**`.
 
 **Mutation testing baseline (measured, not fabricated):** the first run on
-2026-09-05 found 11 mutants, all killed. Re-measured 2026-09-25 against
-`./internal/domain` (now `processpath`, `cptschedule` and `shared`) —
-**63 mutants, all killed, zero survivors: 100.00% efficacy, 100.00%
-mutator coverage.** `.gremlins.yaml` sets the threshold to 99 (strictly
+2026-09-05 found 11 mutants, all killed. Re-measured 2026-12-19 per package
+(`MUTATION.md`): cptschedule 39, processflow 16, processpath 16, shared 16,
+the whole `./internal/domain` 87 — **all killed, zero survivors: 100.00%
+efficacy, 100.00% mutator coverage.** `.gremlins.yaml` sets the threshold to 99 (strictly
 below the measured 100%), the same "lock in today's quality" philosophy
 every other repo in this fleet's `.gremlins.yaml` uses.
 
