@@ -73,7 +73,7 @@ make check-all     # check + coverage (90% gate on domain + application) + arch-
 make arch-test     # hexagonal dependency rule
 make bdd           # godog/Gherkin acceptance tests
 make integration   # -tags=integration, needs Docker (testcontainers boots its own Postgres/Kafka)
-make mutation-fast # gremlins on ./internal/domain, CI-blocking (threshold 99%)
+make mutation-fast # gremlins per package of MUTATION_FAST_PKGS (cptschedule, processflow, processpath, shared), CI-blocking (99/99); make mutation = whole domain, weekly
 make api-lint      # Spectral on apis/openapi.yaml + apis/asyncapi.yaml
 ```
 
