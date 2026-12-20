@@ -36,14 +36,14 @@ func TestCardShape(t *testing.T) {
 	}
 }
 
-// TestCardSkillsAreCuratedAndTruthful pins the four-skill (two path reads, two flow reads), READ-ONLY surface
+// TestCardSkillsAreCuratedAndTruthful pins the two-skill (path catalogue, flow catalogue), READ-ONLY surface (ADR 0046: at most two skills per context)
 // and proves the card never lies about its own contract: every advertised
 // example must parse under the SAME strict decoder the executor uses, name its
 // own skill, and carry arguments that skill accepts.
 func TestCardSkillsAreCuratedAndTruthful(t *testing.T) {
 	card := Card(Config{AgentURL: testAgentURL, Version: "1.0.0"})
 
-	want := map[string]bool{skillGetProcessPath: true, skillListProcessPaths: true, skillGetProcessFlow: true, skillListProcessFlows: true}
+	want := map[string]bool{skillProcessPathCatalogue: true, skillProcessFlowCatalogue: true}
 	if len(card.Skills) != len(want) {
 		t.Fatalf("card has %d skills, want exactly %d (curated, goal-shaped, not one per endpoint)", len(card.Skills), len(want))
 	}
@@ -76,14 +76,10 @@ func assertArgsAccepted(t *testing.T, skill string, raw json.RawMessage) {
 	t.Helper()
 	var err error
 	switch skill {
-	case skillGetProcessPath:
-		err = decodeStrict(raw, &getProcessPathArgs{})
-	case skillListProcessPaths:
-		err = decodeStrict(raw, &listProcessPathsArgs{})
-	case skillGetProcessFlow:
-		err = decodeStrict(raw, &getProcessFlowArgs{})
-	case skillListProcessFlows:
-		err = decodeStrict(raw, &listProcessFlowsArgs{})
+	case skillProcessPathCatalogue:
+		err = decodeStrict(raw, &processPathCatalogueArgs{})
+	case skillProcessFlowCatalogue:
+		err = decodeStrict(raw, &processFlowCatalogueArgs{})
 	}
 	if err != nil {
 		t.Errorf("skill %q example arguments are rejected by its own strict decoder: %v", skill, err)
@@ -126,7 +122,22 @@ func TestCardSerializable(t *testing.T) {
 	if err := json.Unmarshal(raw, &back); err != nil {
 		t.Fatalf("card JSON does not round-trip: %v", err)
 	}
-	if back.Name != "process-path-management" || len(back.Skills) != 4 {
+	if back.Name != "process-path-management" || len(back.Skills) != 2 {
 		t.Errorf("round-tripped card = %q with %d skills", back.Name, len(back.Skills))
+	}
+}
+
+// TestCardDropsTheFourPerEndpointSkills pins ADR 0046: the former one-skill-
+// per-endpoint ids are gone from the card and answered as unknown skills.
+func TestCardDropsTheFourPerEndpointSkills(t *testing.T) {
+	w := newWire(t, flowDeps(t))
+	for _, old := range []string{"get_process_path", "list_process_paths", "get_process_flow", "list_process_flows"} {
+		for _, s := range Card(Config{AgentURL: testAgentURL, Version: "1.0.0"}).Skills {
+			if s.ID == old {
+				t.Errorf("former skill %q is still on the card", old)
+			}
+		}
+		env, _ := w.skill(t, old, map[string]any{})
+		wantProblem(t, env, 400, "unknown-skill")
 	}
 }

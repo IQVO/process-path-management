@@ -76,19 +76,19 @@ func TestA2AReadsFromRealPostgresAndWritesNothing(t *testing.T) {
 	t.Cleanup(srv.Close)
 	client := clientFor(t, srv.URL+"/a2a")
 
-	text := send(t, client, map[string]any{"skill": "get_process_path", "arguments": map[string]any{"pathId": "PICK"}})
+	text := send(t, client, map[string]any{"skill": "process_path_catalogue", "arguments": map[string]any{"pathId": "PICK"}})
 	if !strings.Contains(text, "PICK: active, direct, matchPrefix pick, requires pick") {
 		t.Fatalf("get_process_path = %q", text)
 	}
-	text = send(t, client, map[string]any{"skill": "list_process_paths", "arguments": map[string]any{}})
+	text = send(t, client, map[string]any{"skill": "process_path_catalogue", "arguments": map[string]any{}})
 	if !strings.HasPrefix(text, "1 process paths (active only): PICK") {
 		t.Fatalf("list_process_paths = %q", text)
 	}
-	text = send(t, client, map[string]any{"skill": "list_process_paths", "arguments": map[string]any{"activeOnly": false}})
+	text = send(t, client, map[string]any{"skill": "process_path_catalogue", "arguments": map[string]any{"activeOnly": false}})
 	if !strings.HasPrefix(text, "2 process paths (including deactivated): ") {
 		t.Fatalf("list_process_paths(all) = %q", text)
 	}
-	text = send(t, client, map[string]any{"skill": "get_process_path", "arguments": map[string]any{"pathId": "GHOST"}})
+	text = send(t, client, map[string]any{"skill": "process_path_catalogue", "arguments": map[string]any{"pathId": "GHOST"}})
 	if !strings.Contains(text, "(404)") {
 		t.Fatalf("unknown path = %q, want an in-band 404 problem", text)
 	}
