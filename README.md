@@ -107,7 +107,7 @@ internal/
   adapters/
     inbound/http/                 chi handlers, DTOs, RFC 7807 error mapping; reports router
     inbound/mcp/                  MCP tools over the read use cases
-    inbound/a2a/                  A2A skills over the read use cases: get_process_path, list_process_paths, get_process_flow, list_process_flows (ADR 0039, ADR 0042)
+    inbound/a2a/                  A2A skills over the read use cases: process_path_catalogue, process_flow_catalogue (ADR 0039, ADR 0042, ADR 0046)
     inbound/kafka/                analytics consumer (this service's OWN analytics topic only)
     outbound/postgres/            pgxpool repos, unit of work, outbox publisher + relay, golang-migrate runner
     outbound/memory/              in-memory repos, TEST DOUBLES only (no cmd/** binary imports them: ADR 0037)
@@ -318,18 +318,18 @@ probes; the Agent Card is at `/.well-known/agent-card.json` and the JSON-RPC
 endpoint is mounted at both `/` and `/a2a`.
 
 It is **read-only**, exactly like the MCP server: it writes nothing, needs no
-Kafka, calls no other context and contains no outbound A2A client. Four skills,
+Kafka, calls no other context and contains no outbound A2A client. Two skills,
 called as a `SendMessage` data part `{"skill": "<id>", "arguments": {...}}`:
 
-- `get_process_path`: `{pathId}` returns the full definition of one path
-  (deactivated paths too); an unknown id is an in-band `404` problem.
-- `list_process_paths`: `{[activeOnly]}` returns the catalogue, active paths by
-  default.
-- `get_process_flow`: `{flowId}` returns one process flow (ADR 0042): name,
-  ordered stages (`pathId`, `processType`), status, version; retired flows too;
-  an unknown id is an in-band `404` problem.
-- `list_process_flows`: `{[activeOnly]}` returns the flows in id order, ACTIVE
-  ones by default.
+- `process_path_catalogue`: `{[pathId], [activeOnly]}`; with `pathId` it returns
+  the full definition of one path (deactivated paths too; an unknown id is an
+  in-band `404` problem), without it the catalogue, active paths by default.
+- `process_flow_catalogue`: `{[flowId], [activeOnly]}`; with `flowId` it returns
+  one process flow (ADR 0042: name, ordered stages (`pathId`, `processType`),
+  status, version; retired flows too; an unknown id is an in-band `404`
+  problem), without it the flows in id order, ACTIVE ones by default.
+  `activeOnly` is refused beside an id. The four former per-endpoint ids
+  (`get_`/`list_` path/flow) are gone (ADR 0046); the MCP tools keep their names.
 
 Domain rejections come back as an in-band RFC 7807 `problem`, with the REST
 adapter's type namespace and status classification. A2A carries delegation

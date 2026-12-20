@@ -53,7 +53,7 @@ func flowDeps(t *testing.T) Deps {
 
 func TestWireGetProcessFlowReturnsTheStagesInOrder(t *testing.T) {
 	w := newWire(t, flowDeps(t))
-	env, text := w.skill(t, skillGetProcessFlow, map[string]any{"flowId": "single-unit"})
+	env, text := w.skill(t, skillProcessFlowCatalogue, map[string]any{"flowId": "single-unit"})
 	f := env.Data.ProcessFlow
 	if env.Problem != nil || f == nil || f.FlowId != "single-unit" || f.Status != "ACTIVE" || f.Version != 1 ||
 		len(f.Stages) != 2 || f.Stages[0].PathId != "PICK" || f.Stages[1].PathId != "PACK" || f.Stages[1].ProcessType != "PACK" {
@@ -66,7 +66,7 @@ func TestWireGetProcessFlowReturnsTheStagesInOrder(t *testing.T) {
 
 func TestWireGetProcessFlowRetiredIsReadable(t *testing.T) {
 	w := newWire(t, flowDeps(t))
-	env, _ := w.skill(t, skillGetProcessFlow, map[string]any{"flowId": "old"})
+	env, _ := w.skill(t, skillProcessFlowCatalogue, map[string]any{"flowId": "old"})
 	if f := env.Data.ProcessFlow; f == nil || f.Status != "RETIRED" || f.Version != 2 {
 		t.Fatalf("retired flow = %+v", f)
 	}
@@ -74,15 +74,15 @@ func TestWireGetProcessFlowRetiredIsReadable(t *testing.T) {
 
 func TestWireGetProcessFlowProblems(t *testing.T) {
 	w := newWire(t, flowDeps(t))
-	env, _ := w.skill(t, skillGetProcessFlow, map[string]any{"flowId": "ghost"})
+	env, _ := w.skill(t, skillProcessFlowCatalogue, map[string]any{"flowId": "ghost"})
 	wantProblem(t, env, 404, "flow-not-found")
 	for name, args := range map[string]map[string]any{
-		"blank":   {"flowId": "  "},
-		"missing": {},
-		"unknown": {"flowId": "x", "force": true},
-		"typed":   {"flowId": 7},
+		"blank":                      {"flowId": "  "},
+		"blank id beside activeOnly": {"flowId": "x", "activeOnly": false},
+		"unknown":                    {"flowId": "x", "force": true},
+		"typed":                      {"flowId": 7},
 	} {
-		env, _ := w.skill(t, skillGetProcessFlow, args)
+		env, _ := w.skill(t, skillProcessFlowCatalogue, args)
 		if env.Problem == nil || env.Problem.Status != 400 {
 			t.Errorf("%s: want a 400 problem, got %+v", name, env)
 		}
@@ -91,8 +91,8 @@ func TestWireGetProcessFlowProblems(t *testing.T) {
 
 func TestWireListProcessFlowsActiveOnlyByDefault(t *testing.T) {
 	w := newWire(t, flowDeps(t))
-	def, text := w.skill(t, skillListProcessFlows, map[string]any{})
-	all, _ := w.skill(t, skillListProcessFlows, map[string]any{"activeOnly": false})
+	def, text := w.skill(t, skillProcessFlowCatalogue, map[string]any{})
+	all, _ := w.skill(t, skillProcessFlowCatalogue, map[string]any{"activeOnly": false})
 	if l := def.Data.ProcessFlows; l == nil || !l.ActiveOnly || len(l.Flows) != 1 || l.Flows[0].FlowId != "single-unit" {
 		t.Fatalf("default = %+v", l)
 	}
@@ -102,14 +102,14 @@ func TestWireListProcessFlowsActiveOnlyByDefault(t *testing.T) {
 	if l := all.Data.ProcessFlows; l == nil || l.ActiveOnly || len(l.Flows) != 2 || l.Flows[0].FlowId != "old" {
 		t.Fatalf("all = %+v", l)
 	}
-	bad, _ := w.skill(t, skillListProcessFlows, map[string]any{"activeOnlyy": false})
+	bad, _ := w.skill(t, skillProcessFlowCatalogue, map[string]any{"activeOnlyy": false})
 	wantProblem(t, bad, 400, "invalid-argument")
 }
 
 // With the flow use cases unwired the two skills are simply not served.
 func TestWireFlowSkillsAreUnknownWhenNotWired(t *testing.T) {
 	w := newWire(t, depsOver(seededRepo(t)))
-	env, _ := w.skill(t, skillGetProcessFlow, map[string]any{"flowId": "single-unit"})
+	env, _ := w.skill(t, skillProcessFlowCatalogue, map[string]any{"flowId": "single-unit"})
 	wantProblem(t, env, 400, "unknown-skill")
 }
 
@@ -130,12 +130,13 @@ func TestWireFlowSkillsHideInternalErrors(t *testing.T) {
 	d.GetProcessFlow = &usecases.GetProcessFlow{Repo: failingFlowRepo{}}
 	d.ListProcessFlows = &usecases.ListProcessFlows{Repo: failingFlowRepo{}}
 	w := newWire(t, d)
-	for skill, args := range map[string]map[string]any{skillGetProcessFlow: {"flowId": "x"}, skillListProcessFlows: {}} {
+	for name, args := range map[string]map[string]any{"get": {"flowId": "x"}, "list": {}} {
+		skill := skillProcessFlowCatalogue
 		env, text := w.skill(t, skill, args)
 		wantProblem(t, env, 500, "internal-error")
 		for _, s := range []string{env.Problem.Detail, text} {
 			if strings.Contains(s, "hunter2") || strings.Contains(s, "10.0.0.7") {
-				t.Fatalf("%s leaks the cause: %q", skill, s)
+				t.Fatalf("%s leaks the cause: %q", name, s)
 			}
 		}
 	}

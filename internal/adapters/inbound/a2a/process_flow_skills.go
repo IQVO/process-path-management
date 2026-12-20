@@ -11,19 +11,12 @@ import (
 	"github.com/claudioed/process-path-management/internal/domain/processflow"
 )
 
-// Skill ids of the ProcessFlow reads (ADR 0042): the MCP tool names of the same
-// reads, as for the path skills.
-const (
-	skillGetProcessFlow   = "get_process_flow"
-	skillListProcessFlows = "list_process_flows"
-)
-
-type getProcessFlowArgs struct {
-	FlowId string `json:"flowId"`
-}
-
-type listProcessFlowsArgs struct {
-	// ActiveOnly defaults to true when omitted, like the REST and MCP views.
+// processFlowCatalogueArgs is the argument shape of the flow catalogue skill
+// (ADR 0042, ADR 0046): FlowId present reads that one flow; absent reads the list.
+type processFlowCatalogueArgs struct {
+	FlowId *string `json:"flowId"`
+	// ActiveOnly applies to the list only and defaults to true when omitted,
+	// like the REST and MCP views.
 	ActiveOnly *bool `json:"activeOnly"`
 }
 
@@ -46,7 +39,7 @@ type processFlowDTO struct {
 	UpdatedAt string     `json:"updatedAt"`
 }
 
-// processFlowsDTO is the list_process_flows result.
+// processFlowsDTO is the flow list result of the flow catalogue skill.
 type processFlowsDTO struct {
 	ActiveOnly bool             `json:"activeOnly"`
 	Flows      []processFlowDTO `json:"flows"`
@@ -91,63 +84,55 @@ func summarizeFlows(list processFlowsDTO) string {
 	return fmt.Sprintf("%d process flows (%s): %s", len(list.Flows), scope, strings.Join(ids, ", "))
 }
 
-// runFlowSkill dispatches the two flow skills; handled is false for any other
-// skill id, or when the flow use case it needs is not wired.
+// runFlowSkill dispatches the flow catalogue skill; handled is false for any
+// other skill id, or when the flow use cases it needs are not wired.
 func runFlowSkill(ctx context.Context, deps Deps, req skillRequest) (dto skillDTO, prob *problem, handled bool) {
-	switch {
-	case req.Skill == skillGetProcessFlow && deps.GetProcessFlow != nil:
-		data, prob := deps.getProcessFlow(ctx, req.Arguments)
-		if prob != nil {
-			return skillDTO{}, prob, true
-		}
-		return skillDTO{ProcessFlow: &data, summary: summarizeFlow(data)}, nil, true
-	case req.Skill == skillListProcessFlows && deps.ListProcessFlows != nil:
-		data, prob := deps.listProcessFlows(ctx, req.Arguments)
-		if prob != nil {
-			return skillDTO{}, prob, true
-		}
-		return skillDTO{ProcessFlows: &data, summary: summarizeFlows(data)}, nil, true
+	if req.Skill != skillProcessFlowCatalogue || deps.GetProcessFlow == nil || deps.ListProcessFlows == nil {
+		return skillDTO{}, nil, false
 	}
-	return skillDTO{}, nil, false
+	dto, prob = deps.processFlowCatalogue(ctx, req.Arguments)
+	return dto, prob, true
 }
 
-// getProcessFlow is the single-flow read skill, through the same GetProcessFlow
-// use case the REST and MCP adapters use.
-func (d Deps) getProcessFlow(ctx context.Context, rawArgs json.RawMessage) (processFlowDTO, *problem) {
-	var args getProcessFlowArgs
+// processFlowCatalogue is the flow catalogue skill: with flowId it is the
+// single-flow read (GetProcessFlow), without it the list read
+// (ListProcessFlows), the same use cases the REST and MCP adapters use.
+// activeOnly belongs to the list and is refused beside a flowId.
+func (d Deps) processFlowCatalogue(ctx context.Context, rawArgs json.RawMessage) (skillDTO, *problem) {
+	var args processFlowCatalogueArgs
 	if err := decodeStrict(rawArgs, &args); err != nil {
-		return processFlowDTO{}, problemInvalidArgument(fmt.Errorf("arguments: %w", err))
+		return skillDTO{}, problemInvalidArgument(fmt.Errorf("arguments: %w", err))
 	}
-	if strings.TrimSpace(args.FlowId) == "" {
-		return processFlowDTO{}, problemInvalidArgument(errors.New("flowId is required"))
+	if args.FlowId == nil {
+		return d.listProcessFlows(ctx, args.ActiveOnly)
 	}
-	f, err := d.GetProcessFlow.Execute(ctx, processflow.FlowId(args.FlowId))
+	if prob := checkIdForm("flowId", *args.FlowId, args.ActiveOnly); prob != nil {
+		return skillDTO{}, prob
+	}
+	f, err := d.GetProcessFlow.Execute(ctx, processflow.FlowId(*args.FlowId))
 	if err != nil {
-		return processFlowDTO{}, problemFromFlowUseCase(err, args.FlowId)
+		return skillDTO{}, problemFromFlowUseCase(err, *args.FlowId)
 	}
-	return toProcessFlowDTO(f), nil
+	data := toProcessFlowDTO(f)
+	return skillDTO{ProcessFlow: &data, summary: summarizeFlow(data)}, nil
 }
 
-// listProcessFlows is the flow list read skill, through the same
-// ListProcessFlows use case. activeOnly defaults to true.
-func (d Deps) listProcessFlows(ctx context.Context, rawArgs json.RawMessage) (processFlowsDTO, *problem) {
-	var args listProcessFlowsArgs
-	if err := decodeStrict(rawArgs, &args); err != nil {
-		return processFlowsDTO{}, problemInvalidArgument(fmt.Errorf("arguments: %w", err))
-	}
+// listProcessFlows is the flow list read; activeOnly defaults to true.
+func (d Deps) listProcessFlows(ctx context.Context, activeOnlyArg *bool) (skillDTO, *problem) {
 	activeOnly := true
-	if args.ActiveOnly != nil {
-		activeOnly = *args.ActiveOnly
+	if activeOnlyArg != nil {
+		activeOnly = *activeOnlyArg
 	}
 	flows, err := d.ListProcessFlows.Execute(ctx, activeOnly)
 	if err != nil {
-		return processFlowsDTO{}, problemFromFlowUseCase(err, "")
+		return skillDTO{}, problemFromFlowUseCase(err, "")
 	}
 	dtos := make([]processFlowDTO, 0, len(flows))
 	for _, f := range flows {
 		dtos = append(dtos, toProcessFlowDTO(f))
 	}
-	return processFlowsDTO{ActiveOnly: activeOnly, Flows: dtos}, nil
+	data := processFlowsDTO{ActiveOnly: activeOnly, Flows: dtos}
+	return skillDTO{ProcessFlows: &data, summary: summarizeFlows(data)}, nil
 }
 
 // problemFromFlowUseCase maps a flow read error the way the REST adapter does:

@@ -60,7 +60,7 @@ func TestRouter_ServesTheAgentCardAtTheWellKnownPath(t *testing.T) {
 		t.Fatalf("GET agent card: got %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`"name":"process-path-management"`, testAgentURL, `"get_process_path"`, `"list_process_paths"`} {
+	for _, want := range []string{`"name":"process-path-management"`, testAgentURL, `"process_path_catalogue"`, `"process_flow_catalogue"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("agent card lacks %s: %s", want, body)
 		}
@@ -74,7 +74,7 @@ func TestRouter_BothMountsReachTheJSONRPCHandler(t *testing.T) {
 	h := newTestAgent(t)
 	for _, path := range []string{"/", "/a2a"} {
 		t.Run(path, func(t *testing.T) {
-			body := `{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"data":{"skill":"get_process_path","arguments":{"pathId":"PICK"}}}]}}}`
+			body := `{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"data":{"skill":"process_path_catalogue","arguments":{"pathId":"PICK"}}}]}}}`
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("A2A-Version", "1.0")
@@ -115,7 +115,7 @@ func TestRouter_ACardFetchedFromTheBinaryIsDialable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := client.SendMessage(context.Background(), &a2a.SendMessageRequest{Message: a2a.NewMessage(a2a.MessageRoleUser, a2a.NewDataPart(map[string]any{"skill": "list_process_paths", "arguments": map[string]any{}}))})
+	resp, err := client.SendMessage(context.Background(), &a2a.SendMessageRequest{Message: a2a.NewMessage(a2a.MessageRoleUser, a2a.NewDataPart(map[string]any{"skill": "process_path_catalogue", "arguments": map[string]any{}}))})
 	if err != nil {
 		t.Fatal(err)
 	}
