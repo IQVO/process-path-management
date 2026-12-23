@@ -116,6 +116,15 @@ source that may route work onto it
 This service does not invent a new capability vocabulary; it is the
 authoritative SOURCE for which capabilities a given path requires.
 
+Three prefixes are reserved for equipment-aware work
+([ADR 0047](../adr/0047-reserved-capability-namespaces-for-equipment.md)):
+`access:<class>` (`FLOOR`, `STEP`, `LIFT_LOW`, `LIFT_HIGH`, `VNA`; `access:FLOOR`
+is never required), `hu:<unit>` (`hu:pallet`) and `equip:<type code>`.
+`access:` and `hu:` are derived per task by `fulfillment-execution` and never put
+on a path; all three are granted by equipment types; a path keeps its one family
+capability. This service does not validate the prefixes, and robot or WCS-tier
+equipment gets no namespace.
+
 ## Intake and DemandSource
 
 > `Intake` is the set of **demand sources** allowed to route work onto a

@@ -32,7 +32,14 @@ paths:
   same vocabulary `workforce-management`'s `Certification` and
   `fulfillment-execution`'s `Station.Capability` already use. This service
   does not invent a new capability vocabulary; it is the authoritative
-  SOURCE for which capabilities a given path requires.
+  SOURCE for which capabilities a given path requires. Three prefixes are
+  reserved for equipment-aware work (ADR 0047): `access:<class>` (FLOOR, STEP,
+  LIFT_LOW, LIFT_HIGH, VNA; `access:FLOOR` is never required), `hu:<unit>`
+  (`hu:pallet`) and `equip:<type code>`. `access:` and `hu:` are derived per
+  task by `fulfillment-execution`, never put on a path; all three are granted
+  by equipment types; a path keeps its one family capability. This service
+  does not validate the prefixes (a misspelling is stored as is). Robot and
+  WCS-tier equipment get no namespace.
 - **MatchPrefix** — the lower-case prefix downstream consumers match a
   caller-supplied id against: `id == matchPrefix` OR `id` starts with
   `matchPrefix + "-"` — **never** a bare substring match without the

@@ -134,6 +134,7 @@ const sidebars: SidebarsConfig = {
         'adr/0044-deployment-converges-the-declared-catalogue',
         'adr/0045-the-analytics-consumer-waits-for-its-topic-before-joining',
         'adr/0046-a2a-card-has-two-catalogue-skills',
+        'adr/0047-reserved-capability-namespaces-for-equipment',
       ],
     },
   ],
