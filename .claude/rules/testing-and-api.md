@@ -98,7 +98,6 @@ here, including this file.
   test, build of `web/`), `drift` (advisory, schedule/manual only),
   `helm-lint`/`trivy-scan` (gated to PRs targeting `main` only),
   `docker-publish` and `release` (main-only). Plus
-  `.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml`,
-  `.github/workflows/ai-review.yml` (advisory), and
+  `.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml`, and
   `.github/workflows/docs.yml` (builds the docs site and deploys GitHub
   Pages on pushes to `develop` touching `docs/**`).

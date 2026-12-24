@@ -107,7 +107,7 @@ internal/
   adapters/
     inbound/http/                 chi handlers, DTOs, RFC 7807 error mapping; reports router
     inbound/mcp/                  MCP tools over the read use cases
-    inbound/a2a/                  A2A skills over the read use cases: get_process_path, list_process_paths, get_process_flow, list_process_flows (ADR 0039, ADR 0042)
+    inbound/a2a/                  A2A skills over the read use cases: process_path_catalogue, process_flow_catalogue (ADR 0039, ADR 0042, ADR 0046)
     inbound/kafka/                analytics consumer (this service's OWN analytics topic only)
     outbound/postgres/            pgxpool repos, unit of work, outbox publisher + relay, golang-migrate runner
     outbound/memory/              in-memory repos, TEST DOUBLES only (no cmd/** binary imports them: ADR 0037)
@@ -175,7 +175,7 @@ go run ./cmd/pathmgmt                  # migrations run automatically at startup
 # {"level":"INFO","msg":"outbox relay running","topic":"warehouse.process-path-management.events","analytics_topic":"warehouse.process-path-management.analytics"}
 ```
 
-Port `9092` is also what the kind cluster's Kafka publishes on the host: stop
+Port `9092` is also what the k3s cluster's Kafka publishes on the host: stop
 one of the two, or map the compose broker elsewhere and advertise the same
 address.
 
@@ -196,6 +196,13 @@ A fresh database is empty (the migrations insert no rows).
 `make seed-catalogue` applies the declared catalogue
 (`catalogue/paths.json`, ADR 0033) to a **running** service over REST; it is
 idempotent and unchanged by ADR 0037.
+
+The chart can run the same converge for you (ADR 0044): `catalogueSeed.enabled`
+renders a `post-install,post-upgrade` hook Job running `cmd/pathmgmt-seed`
+(the catalogue embedded in the binary, `SEED_BASE_URL` = the release's own
+Service). It **ships off** (`false`) and must be enabled only after an image
+containing the binary is live — a Job running a binary the image lacks fails
+the release. Until then the `make seed-catalogue` step above is unchanged.
 
 ### 3. With Docker
 
@@ -240,7 +247,7 @@ refuses to render, naming the value, without a database source
 | `OUTBOX_RELAY_INTERVAL` | `1s` | How long the (always-on) outbox relay sleeps between empty passes. |
 | `OUTBOX_MAX_ATTEMPTS` | `20` | Failed sends after which the relay stops claiming an outbox row (ADR 0030); `0` = unlimited. Re-arm with `UPDATE outbox_events SET attempts = 0 WHERE id = ...`. |
 | `HOUSEKEEPING_INTERVAL` | `1h` | Housekeeping sweeper interval (ADR 0018); `0` disables the sweeper. |
-| `IDEMPOTENCY_KEY_TTL` | `24h` | Age after which the sweeper deletes `idempotency_keys` rows; `0` keeps them. |
+| `IDEMPOTENCY_KEY_TTL` | `24h` | How long a stored answer may answer a replay; after this age the replay re-executes and the sweeper (ADR 0018) deletes the row. `0` keeps rows and replays them forever (ADR 0043 addendum). |
 | `OUTBOX_RETENTION` | `168h` | Age after which the sweeper deletes **published** `outbox_events` rows; `0` keeps them. |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:5189` | Comma-separated allowed origins. |
 | `OTEL_SERVICE_NAME` | `process-path-management` | OTel `service.name` resource attribute. |
@@ -311,18 +318,18 @@ probes; the Agent Card is at `/.well-known/agent-card.json` and the JSON-RPC
 endpoint is mounted at both `/` and `/a2a`.
 
 It is **read-only**, exactly like the MCP server: it writes nothing, needs no
-Kafka, calls no other context and contains no outbound A2A client. Four skills,
+Kafka, calls no other context and contains no outbound A2A client. Two skills,
 called as a `SendMessage` data part `{"skill": "<id>", "arguments": {...}}`:
 
-- `get_process_path`: `{pathId}` returns the full definition of one path
-  (deactivated paths too); an unknown id is an in-band `404` problem.
-- `list_process_paths`: `{[activeOnly]}` returns the catalogue, active paths by
-  default.
-- `get_process_flow`: `{flowId}` returns one process flow (ADR 0042): name,
-  ordered stages (`pathId`, `processType`), status, version; retired flows too;
-  an unknown id is an in-band `404` problem.
-- `list_process_flows`: `{[activeOnly]}` returns the flows in id order, ACTIVE
-  ones by default.
+- `process_path_catalogue`: `{[pathId], [activeOnly]}`; with `pathId` it returns
+  the full definition of one path (deactivated paths too; an unknown id is an
+  in-band `404` problem), without it the catalogue, active paths by default.
+- `process_flow_catalogue`: `{[flowId], [activeOnly]}`; with `flowId` it returns
+  one process flow (ADR 0042: name, ordered stages (`pathId`, `processType`),
+  status, version; retired flows too; an unknown id is an in-band `404`
+  problem), without it the flows in id order, ACTIVE ones by default.
+  `activeOnly` is refused beside an id. The four former per-endpoint ids
+  (`get_`/`list_` path/flow) are gone (ADR 0046); the MCP tools keep their names.
 
 Domain rejections come back as an in-band RFC 7807 `problem`, with the REST
 adapter's type namespace and status classification. A2A carries delegation
@@ -491,7 +498,9 @@ make check-all   # check + coverage (90% gate) + arch-test + bdd
 | `bdd` | `go test ./... -run TestFeatures -v` (godog/Gherkin) |
 | `arch-test` | `go test ./internal/architecture/... -v` (arch-go fitness) |
 | `integration` | `go build`/`go vet`/`go test -tags=integration ./... -race -count=1` (needs Docker: every Postgres and Kafka integration test boots its own container via testcontainers) |
-| `mutation-fast` / `mutation` | `gremlins unleash ./internal/domain` (see `.gremlins.yaml`) |
+| `mutation-fast` | gremlins once per package of `MUTATION_FAST_PKGS` (`cptschedule`, `processflow`, `processpath`, `shared`; CI `mutation-fast`, see `.gremlins.yaml`, `MUTATION.md`) |
+| `mutation` | `gremlins unleash ./internal/domain` (the weekly scheduled run) |
+| `prop` | property and model-based tests at 1000 checks (`PBT.md`) |
 | `api-lint` | Spectral on both specs |
 | `vuln` | `govulncheck ./...` |
 | `contract` | `scripts/contract-test.sh` — Schemathesis against `apis/openapi.yaml` (ADR 0025; needs `st` on PATH, not part of `check`) |
@@ -504,7 +513,7 @@ Additional verification surfaces, each with its own CI job:
 go test ./... -run TestFeatures -v                  # BDD (godog/Gherkin) — 153 Scenario/Scenario Outline definitions in 20 feature files (268 executed)
 go test ./internal/architecture/... -v               # arch-fitness (arch-go)
 go test -tags=integration ./... -race -count=1       # Postgres + Kafka integration (testcontainers)
-gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30   # mutation testing
+make mutation-fast                                   # mutation testing, one gremlins run per MUTATION_FAST_PKGS package
 helm lint charts/process-path-management
 spectral lint apis/openapi.yaml --ruleset .spectral.yaml --fail-severity=warn
 spectral lint apis/asyncapi.yaml --ruleset .spectral.asyncapi.yaml --fail-severity=warn
@@ -525,14 +534,15 @@ CI (`.github/workflows/ci.yml`) runs the full fleet-standard matrix:
 domain + application coverage gate), **`bdd`**, **`contract`**
 (Schemathesis, ADR 0025), **`evals-tests`** (MCP E1–E3 evals, ADR 0023),
 **`integration`** (testcontainers — no service container),
-**`mutation-fast`** (blocking, `./internal/domain`),
+**`mutation-fast`** (blocking, one gremlins run per package of `MUTATION_FAST_PKGS`),
+**`prop-fuzz`** (`make prop` + `make fuzz-smoke`),
 **`api-lint`** (Spectral against `apis/openapi.yaml`,
 `apis/openapi-reports.yaml` and `apis/asyncapi.yaml`), **`vuln`**
 (govulncheck), **`arch-test`** (arch-go and fitness tests),
 **`docs-api-drift`** (regenerates `docs/docs/api-reference/rest` and
 `rest-reports` from the two OpenAPI files and fails on any diff),
 **`chart-tests`** (`render_test.sh` + `test_service_selectors.py`), **`web`** (lint, typecheck, test and build of the `web/` remote),
-**`drift`** (advisory, weekly/manual only: deadcode, `go mod tidy -diff`,
+**`mutation`** and **`drift`** (`scheduled.yml`, advisory, weekly/manual only: the whole-domain gremlins run; deadcode, `go mod tidy -diff`,
 knip, coverage quality), **`helm-lint`**/**`trivy-scan`** (gated to
 pull-request-targeting-`main` only, per this fleet's convention —
 this repo has no `main`-targeting PR yet, so these two jobs are expected
@@ -546,10 +556,10 @@ architecture review on PRs into `develop`, never blocking), and
 deploys it to GitHub Pages on pushes to `develop` that touch `docs/**`.
 
 **Mutation testing baseline (measured, not fabricated):** the first run on
-2026-09-05 found 11 mutants, all killed. Re-measured 2026-09-25 against
-`./internal/domain` (now `processpath`, `cptschedule` and `shared`) —
-**63 mutants, all killed, zero survivors: 100.00% efficacy, 100.00%
-mutator coverage.** `.gremlins.yaml` sets the threshold to 99 (strictly
+2026-09-05 found 11 mutants, all killed. Re-measured 2026-12-19 per package
+(`MUTATION.md`): cptschedule 39, processflow 16, processpath 16, shared 16,
+the whole `./internal/domain` 87 — **all killed, zero survivors: 100.00%
+efficacy, 100.00% mutator coverage.** `.gremlins.yaml` sets the threshold to 99 (strictly
 below the measured 100%), the same "lock in today's quality" philosophy
 every other repo in this fleet's `.gremlins.yaml` uses.
 
@@ -621,7 +631,7 @@ this service's own REST API and is never part of `make check`.
 cd web && npm install && npm run dev     # http://localhost:5189
 ```
 
-**Deployed to the kind cluster**, it is built into a static bundle and served
+**Deployed to the k3s cluster**, it is built into a static bundle and served
 by its own `nginx-unprivileged` pod:
 
 ```bash

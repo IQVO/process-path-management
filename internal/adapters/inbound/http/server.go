@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -52,6 +53,14 @@ type Server struct {
 	// skipped because it needs a real pgxpool.Pool to begin its own
 	// transaction.
 	IdempotencyPool *pgxpool.Pool
+	// IdempotencyKeyTTL bounds how old a stored answer may be and still
+	// answer a replay (the age guard of ADR 0043's 2026-11-22 addendum;
+	// the same TTL the ADR 0018 sweeper purges on). Zero means the shared
+	// default, internal/idempotency.KeyTTL (24h); negative disables the
+	// guard, which cmd/pathmgmt passes exactly when the
+	// IDEMPOTENCY_KEY_TTL housekeeping knob is <= 0 (retention disabled —
+	// the pre-addendum behaviour, one knob for both sides).
+	IdempotencyKeyTTL time.Duration
 	// Readiness backs GET /readyz: the drain gate flipped to not-ready as
 	// the FIRST step of shutdown (ADR-0012) plus the Postgres and Kafka
 	// checks (NewReadiness, ADR 0037), distinct from /healthz (liveness,
@@ -60,15 +69,11 @@ type Server struct {
 	Readiness *Readiness
 }
 
-// NewRouter builds the chi router for this service's REST API. A nil
-// logger defaults to slog.Default(); an empty serviceName defaults to
+// NewRouter builds the chi router for this service's REST API: the
+// standard middleware stack (newChiRouter), the health/readiness probes,
+// the operation routes and the RFC 7807 not-found handler. A nil logger
+// defaults to slog.Default(); an empty serviceName defaults to
 // DefaultServiceName.
-//
-// Middleware order matters here (standard-metrics convention, ADR 0019, Tier 1 item
-// 2): otelchi runs before RequestLogger so the request context already
-// carries a span by the time a line is logged. WithChiRoutes resolves
-// the route pattern up front, so spans/metrics are labeled
-// "/process-paths/{pathId}" rather than one distinct name per path id.
 func NewRouter(s *Server, logger *slog.Logger, serviceName string) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
@@ -77,19 +82,7 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string) http.Handler 
 		serviceName = DefaultServiceName
 	}
 
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r)))
-	// Emits http.server.request.duration (seconds) per OTel HTTP semantic
-	// conventions; no hand-rolled histogram needed.
-	r.Use(otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(serviceName)))
-	r.Use(RequestLogger(logger))
-	r.Use(middleware.Recoverer)
-	r.Use(corsMiddleware())
-	// A NUL (U+0000) in the path or a body is a client error here, never a
-	// Postgres 22021 -> 500 (ADR 0037); it runs before the route-scoped
-	// idempotency middleware so a rejected request never records its key.
-	r.Use(rejectNUL)
+	r := newChiRouter(logger, serviceName)
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/readyz", s.handleReadyz)
@@ -108,7 +101,7 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string) http.Handler 
 	// so the Idempotency-Key check is always on there; a nil pool exists
 	// only so handler unit tests can build a Server without a database.
 	if s.IdempotencyPool != nil {
-		r.With(RequireIdempotencyKey(s.IdempotencyPool)).Post("/process-paths", s.handleDefinePath)
+		r.With(RequireIdempotencyKey(s.IdempotencyPool, s.idempotencyOptions()...)).Post("/process-paths", s.handleDefinePath)
 	} else {
 		r.Post("/process-paths", s.handleDefinePath)
 	}
@@ -132,6 +125,46 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string) http.Handler 
 	// is application/problem+json.
 	r.NotFound(writeRouteNotFound)
 
+	return r
+}
+
+// newChiRouter builds the chi router with the service's standard
+// middleware stack.
+//
+// Middleware order matters here (standard-metrics convention, ADR 0019,
+// Tier 1 item 2): otelchi runs before RequestLogger so the request
+// context already carries a span by the time a line is logged.
+// WithChiRoutes resolves the route pattern up front, so spans/metrics
+// are labeled "/process-paths/{pathId}" rather than one distinct name
+// per path id.
+func newChiRouter(logger *slog.Logger, serviceName string) *chi.Mux {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
+	// Emits http.server.request.duration (seconds) per OTel HTTP semantic
+	// conventions; no hand-rolled histogram needed.
+	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(serviceName))
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/healthz" {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
+	r.Use(RequestLogger(logger))
+	r.Use(middleware.Recoverer)
+	r.Use(corsMiddleware())
+	// A NUL (U+0000) in the path or a body is a client error here, never a
+	// Postgres 22021 -> 500 (ADR 0037); it runs before the route-scoped
+	// idempotency middleware so a rejected request never records its key.
+	r.Use(rejectNUL)
 	return r
 }
 

@@ -138,6 +138,28 @@ proj="$(render "${analytics_args[@]}" --show-only templates/projector-deployment
 reports="$(render "${analytics_args[@]}" --show-only templates/reports-deployment.yaml)"
 [[ "$(env_value "$proj" KAFKA_BROKERS)" == "kafka.example.invalid:9092" ]] || fail "the projector KAFKA_BROKERS is not rendered from kafka.brokers"
 
+# --- catalogue seed hook Job (ADR 0044): ships dark, converges through the own Service ---
+# Off by default: nothing renders, and the default render never mentions the Job.
+if render --show-only templates/catalogue-seed-job.yaml 2>/dev/null | grep -q 'kind: Job'; then
+  fail "the catalogue seed Job rendered with default values (catalogueSeed.enabled must default to false)"
+fi
+if render | grep -qE 'catalogue-seed|pathmgmt-seed'; then fail "a catalogue seed resource rendered with default values"; fi
+seed_job="$(render --set catalogueSeed.enabled=true --show-only templates/catalogue-seed-job.yaml)"
+grep -q '^kind: Job$' <<<"$seed_job" || fail "catalogueSeed.enabled=true must render a Job"
+grep -q 'helm.sh/hook: post-install,post-upgrade$' <<<"$seed_job" || fail "the catalogue seed Job must be a post-install,post-upgrade hook"
+grep -q 'helm.sh/hook-delete-policy: before-hook-creation$' <<<"$seed_job" || fail "the catalogue seed Job must delete its predecessor before hook creation"
+grep -q 'restartPolicy: Never$' <<<"$seed_job" || fail "the catalogue seed Job must not restart its pod in place"
+grep -q 'command: \["/app/pathmgmt-seed"\]$' <<<"$seed_job" || fail "the catalogue seed Job must run /app/pathmgmt-seed"
+grep -q 'image: "process-path-management:0.1.0"' <<<"$seed_job" || fail "the catalogue seed Job must run the api image and tag"
+[[ "$(env_value "$seed_job" SEED_BASE_URL)" == "http://process-path-management:80" ]] \
+  || fail "SEED_BASE_URL must be the release's own Service: http://<fullname>:<service.port>"
+seed_override="$(render --set catalogueSeed.enabled=true --set fullnameOverride=ppm --set service.port=8081 --show-only templates/catalogue-seed-job.yaml)"
+[[ "$(env_value "$seed_override" SEED_BASE_URL)" == "http://ppm:8081" ]] || fail "SEED_BASE_URL must follow fullnameOverride and service.port"
+if grep -q 'configMapRef:' <<<"$seed_job"; then fail "the catalogue seed Job must not mount the api ConfigMap"; fi
+# The Job and the api Deployment of one release must share the image: the seed converges the release it ships in.
+[[ "$(awk '/^          image: /{print $2; exit}' <<<"$api_deployment")" == "$(awk '/^          image: /{print $2; exit}' <<<"$seed_job")" ]] \
+  || fail "the catalogue seed Job image differs from the api Deployment image"
+
 # --- chart vs binary ---------------------------------------------------------------------
 # Every mandatory variable a binary's boot config demands (ADR 0037) is
 # rendered by its Deployment: a new mandatory variable fails until the chart
@@ -146,7 +168,7 @@ scan_required() { # scan_required <cmd dir name>: the VARs a binary reports as "
   # The regex allows digits: A2A_AGENT_URL would otherwise be read as A_AGENT_URL.
   grep -hoE 'errors.New\("[A-Z][A-Z0-9_]+ is required' "$repo_dir"/cmd/"$1"/*.go | sed -E 's/errors.New\("//; s/ is required//' | sort -u
 }
-for pair in "pathmgmt:$api_deployment" "mcp:$mcp_dep" "a2a:$a2a_dep" "pathmgmt-projector:$proj" "pathmgmt-reports:$reports"; do
+for pair in "pathmgmt:$api_deployment" "mcp:$mcp_dep" "a2a:$a2a_dep" "pathmgmt-projector:$proj" "pathmgmt-reports:$reports" "pathmgmt-seed:$seed_job"; do
   bin="${pair%%:*}"
   rendered="${pair#*:}"
   vars="$(scan_required "$bin")"

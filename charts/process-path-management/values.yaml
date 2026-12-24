@@ -326,12 +326,16 @@ mcp:
     type: ClusterIP
     port: 8090
     targetPort: 8090
-  # Kong exposure of the MCP server (mcp-route.yaml): host path
+  # Agent Router exposure of the MCP server (mcp-route.yaml): host path
   # /api/process-path-management rewritten to /mcp. Off by default;
   # warehouse-infra turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/process-path-management"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -365,19 +369,23 @@ a2a:
   # Absolute URL advertised on the Agent Card (A2A_AGENT_URL, mandatory for the
   # binary). Empty defaults to this release's in-cluster Service DNS
   # (http://<release>-a2a.<ns>.svc.cluster.local:8093/); warehouse-infra can
-  # override it with the Kong path when the agent must be reachable off-cluster.
+  # override it with the Agent Router path when the agent must be reachable off-cluster.
   agentUrl: ""
   service:
     type: ClusterIP
     port: 8093
     targetPort: 8093
-  # Kong exposure of the A2A agent (a2a-route.yaml): host path
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
   # /api/a2a/process-path-management rewritten to / (JSON-RPC root; the
   # well-known agent card stays reachable under the same prefix). Off by
   # default; warehouse-infra turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/a2a/process-path-management"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -395,6 +403,30 @@ a2a:
 agents:
   colocate: false
   strategy: {}   # {} = k8s default (RollingUpdate); {type: Recreate} only when no surge slot is free
+
+# --- catalogue seed (ADR 0044) ---
+# A Helm hook Job (post-install, post-upgrade) running cmd/pathmgmt-seed: the
+# declared catalogue (catalogue/paths.json, embedded in the binary) is
+# converged through this release's OWN REST API (SEED_BASE_URL is rendered as
+# http://<fullname>:<service.port>), with the semantics of
+# scripts/seed_catalogue.py -- absent -> POST, revisable drift -> PUT,
+# identical -> nothing, immutable drift or a DEACTIVATED id -> exit 1 (the
+# release fails). A rebuilt cluster thus defines its paths with the
+# deployment instead of waiting for an operator to run the script.
+#
+# SHIPS DARK: enabled=false. Enable it ONLY after an image carrying
+# cmd/pathmgmt-seed is live (a Job running a binary the image lacks fails
+# and fails the release); that enablement is warehouse-infra's values PR.
+# scripts/seed_catalogue.py stays the manual path either way.
+catalogueSeed:
+  enabled: false
+  resources:
+    limits:
+      cpu: 200m
+      memory: 128Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
 
 nodeSelector: {}
 tolerations: []

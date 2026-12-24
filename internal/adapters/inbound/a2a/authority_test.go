@@ -54,7 +54,7 @@ func TestEveryAgentToolDeclaresAuthority(t *testing.T) {
 	if len(card.Skills) == 0 {
 		t.Fatal("card has no skills; the sensor is looking at nothing")
 	}
-	want := map[string]string{skillGetProcessPath: "L1", skillListProcessPaths: "L1", skillGetProcessFlow: "L1", skillListProcessFlows: "L1"}
+	want := map[string]string{skillProcessPathCatalogue: "L1", skillProcessFlowCatalogue: "L1"}
 	for _, s := range card.Skills {
 		if v := skillAuthorityViolation(s); v != "" {
 			t.Errorf("skill %q %s", s.ID, v)

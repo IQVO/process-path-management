@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 
@@ -23,12 +24,12 @@ import (
 // the MCP adapter's mcp.tool spans.
 const tracerName = "github.com/claudioed/process-path-management/internal/adapters/inbound/a2a"
 
-// Skill ids advertised on the Agent Card (see Card). They are the MCP tool
-// names of the same reads (ADR 0006), so one name identifies one question
-// across both agent-facing surfaces.
+// Skill ids advertised on the Agent Card (see Card). Two goal-shaped catalogue
+// skills (ADR 0046), each fronting the get + list MCP tools of one aggregate
+// (ADR 0006, ADR 0042); the MCP tools keep their own names and stay untouched.
 const (
-	skillGetProcessPath   = "get_process_path"
-	skillListProcessPaths = "list_process_paths"
+	skillProcessPathCatalogue = "process_path_catalogue"
+	skillProcessFlowCatalogue = "process_flow_catalogue"
 )
 
 // skillRequest is the wire contract of every skill call: the first meaningful
@@ -44,15 +45,12 @@ type skillRequest struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-// getProcessPathArgs and listProcessPathsArgs are the per-skill argument
-// shapes.
-type getProcessPathArgs struct {
-	PathId string `json:"pathId"`
-}
-
-type listProcessPathsArgs struct {
-	// ActiveOnly defaults to true when omitted, matching the REST and MCP
-	// default view.
+// processPathCatalogueArgs is the argument shape of the path catalogue skill:
+// PathId present reads that one path; absent reads the list.
+type processPathCatalogueArgs struct {
+	PathId *string `json:"pathId"`
+	// ActiveOnly applies to the list only and defaults to true when omitted,
+	// matching the REST and MCP default view.
 	ActiveOnly *bool `json:"activeOnly"`
 }
 
@@ -80,18 +78,8 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 // run dispatches one validated request to its skill.
 func run(ctx context.Context, deps Deps, req skillRequest) (skillDTO, *problem) {
 	switch req.Skill {
-	case skillGetProcessPath:
-		data, problem := deps.getProcessPath(ctx, req.Arguments)
-		if problem != nil {
-			return skillDTO{}, problem
-		}
-		return skillDTO{ProcessPath: &data, summary: summarizePath(data)}, nil
-	case skillListProcessPaths:
-		data, problem := deps.listProcessPaths(ctx, req.Arguments)
-		if problem != nil {
-			return skillDTO{}, problem
-		}
-		return skillDTO{ProcessPaths: &data, summary: summarizePaths(data)}, nil
+	case skillProcessPathCatalogue:
+		return deps.processPathCatalogue(ctx, req.Arguments)
 	default:
 		if dto, problem, handled := runFlowSkill(ctx, deps, req); handled {
 			return dto, problem
@@ -155,49 +143,63 @@ func decodeStrict(raw []byte, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
-	if dec.More() {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("unexpected data after the JSON document")
 	}
 	return nil
 }
 
-// getProcessPath is the single-path read skill, through the same GetPath use
-// case the REST and MCP adapters use.
-func (d Deps) getProcessPath(ctx context.Context, rawArgs json.RawMessage) (processPathDTO, *problem) {
-	var args getProcessPathArgs
+// processPathCatalogue is the path catalogue skill: with pathId it is the
+// single-path read (GetPath), without it the list read (ListPaths), the same
+// use cases the REST and MCP adapters use. activeOnly belongs to the list and
+// is refused beside a pathId rather than silently ignored.
+func (d Deps) processPathCatalogue(ctx context.Context, rawArgs json.RawMessage) (skillDTO, *problem) {
+	var args processPathCatalogueArgs
 	if err := decodeStrict(rawArgs, &args); err != nil {
-		return processPathDTO{}, problemInvalidArgument(fmt.Errorf("arguments: %w", err))
+		return skillDTO{}, problemInvalidArgument(fmt.Errorf("arguments: %w", err))
 	}
-	if strings.TrimSpace(args.PathId) == "" {
-		return processPathDTO{}, problemInvalidArgument(errors.New("pathId is required"))
+	if args.PathId == nil {
+		return d.listProcessPaths(ctx, args.ActiveOnly)
 	}
-	p, err := d.GetPath.Execute(ctx, shared.PathId(args.PathId))
+	if prob := checkIdForm("pathId", *args.PathId, args.ActiveOnly); prob != nil {
+		return skillDTO{}, prob
+	}
+	p, err := d.GetPath.Execute(ctx, shared.PathId(*args.PathId))
 	if err != nil {
-		return processPathDTO{}, problemFromUseCase(err, args.PathId)
+		return skillDTO{}, problemFromUseCase(err, *args.PathId)
 	}
-	return toProcessPathDTO(p), nil
+	data := toProcessPathDTO(p)
+	return skillDTO{ProcessPath: &data, summary: summarizePath(data)}, nil
 }
 
-// listProcessPaths is the catalogue read skill, through the same ListPaths use
-// case the REST and MCP adapters use. activeOnly defaults to true.
-func (d Deps) listProcessPaths(ctx context.Context, rawArgs json.RawMessage) (processPathsDTO, *problem) {
-	var args listProcessPathsArgs
-	if err := decodeStrict(rawArgs, &args); err != nil {
-		return processPathsDTO{}, problemInvalidArgument(fmt.Errorf("arguments: %w", err))
+// checkIdForm validates the single-record form of a catalogue skill: the id
+// must not be blank and activeOnly (a list argument) is refused beside it.
+func checkIdForm(name, id string, activeOnly *bool) *problem {
+	if activeOnly != nil {
+		return problemInvalidArgument(fmt.Errorf("activeOnly applies to the list; omit it when %s is given", name))
 	}
+	if strings.TrimSpace(id) == "" {
+		return problemInvalidArgument(fmt.Errorf("%s must not be blank", name))
+	}
+	return nil
+}
+
+// listProcessPaths is the catalogue list read; activeOnly defaults to true.
+func (d Deps) listProcessPaths(ctx context.Context, activeOnlyArg *bool) (skillDTO, *problem) {
 	activeOnly := true
-	if args.ActiveOnly != nil {
-		activeOnly = *args.ActiveOnly
+	if activeOnlyArg != nil {
+		activeOnly = *activeOnlyArg
 	}
 	paths, err := d.ListPaths.Execute(ctx, activeOnly)
 	if err != nil {
-		return processPathsDTO{}, problemFromUseCase(err, "")
+		return skillDTO{}, problemFromUseCase(err, "")
 	}
 	dtos := make([]processPathDTO, 0, len(paths))
 	for _, p := range paths {
 		dtos = append(dtos, toProcessPathDTO(p))
 	}
-	return processPathsDTO{ActiveOnly: activeOnly, Paths: dtos}, nil
+	data := processPathsDTO{ActiveOnly: activeOnly, Paths: dtos}
+	return skillDTO{ProcessPaths: &data, summary: summarizePaths(data)}, nil
 }
 
 // problemFromUseCase maps a use case error to a problem answer, using the
@@ -215,7 +217,7 @@ func problemFromUseCase(err error, pathId string) *problem {
 	case errors.Is(err, usecases.ErrPathNotFound):
 		return &problem{Type: problemTypeBase + "/path-not-found", Title: "No process path exists with this id", Detail: fmt.Sprintf("no process path exists with pathId %q", pathId), Status: 404}
 	default:
-		slog.Error("a2a skill failed", "error", err)
+		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
 		return &problem{Type: problemTypeBase + "/internal-error", Title: "An unexpected internal error occurred", Detail: "the skill failed; see server logs (trace id in the response metadata)", Status: 500}
 	}
 }

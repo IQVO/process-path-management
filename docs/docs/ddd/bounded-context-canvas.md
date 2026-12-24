@@ -168,7 +168,7 @@ Kafka event so consumers keep local copies without ever calling it.
 | warehouse-ops-agent (wired, unused) | Get process path | Query | MCP `get_process_path` | OHS, Customer |
 | warehouse-ops-agent (wired, unused) | List process paths | Query | MCP `list_process_paths` | OHS, Customer |
 | Any MCP host (no known caller) | Get CPT schedule | Query | MCP `get_cpt_schedule` | OHS |
-| Any MCP host or A2A caller (no known caller) | Get / list process flows | Query | MCP `get_process_flow`, `list_process_flows`; A2A skills of the same names | OHS |
+| Any MCP host or A2A caller (no known caller) | Get / list process flows | Query | MCP `get_process_flow`, `list_process_flows`; A2A skill `process_flow_catalogue` | OHS |
 | Any MCP host (no known caller) | Catalogue growth report | Query | MCP `get_catalogue_growth_report` (only when `REPORTS_BASE_URL` is set) | OHS |
 | Own `pathmgmt-projector` | ProcessPathCreated / Updated / Deactivated | Event | Kafka `warehouse.process-path-management.analytics`, types `com.warehouse.wes.process-path-management.processpath.*` | Internal (own topic) |
 | Own `pathmgmt-projector` | CPTScheduleChanged and the three ProcessFlow* types | Event | same analytics topic; committed and skipped, never projected | Internal (own topic) |

@@ -109,7 +109,7 @@ func TestServer_ToolsListAndCall(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("tool returned error: %+v", res.Content)
 	}
-	matchPrefix, ok := res.StructuredContent.(map[string]any)["matchPrefix"]
+	matchPrefix, ok := plainJSON(res.StructuredContent.(map[string]any))["matchPrefix"]
 	if !ok || matchPrefix != "pick" {
 		t.Fatalf("unexpected structured content: %+v", res.StructuredContent)
 	}
@@ -143,7 +143,7 @@ func TestServer_ListProcessPathsDefaultsActiveOnly(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("tool returned error: %+v", res.Content)
 	}
-	paths, ok := res.StructuredContent.(map[string]any)["paths"].([]any)
+	paths, ok := plainJSON(res.StructuredContent.(map[string]any))["paths"].([]any)
 	if !ok {
 		t.Fatalf("no paths array in structured content: %+v", res.StructuredContent)
 	}
@@ -165,7 +165,7 @@ func TestServer_ListProcessPathsIncludingDeactivated(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("tool returned error: %+v", res.Content)
 	}
-	paths, ok := res.StructuredContent.(map[string]any)["paths"].([]any)
+	paths, ok := plainJSON(res.StructuredContent.(map[string]any))["paths"].([]any)
 	if !ok {
 		t.Fatalf("no paths array in structured content: %+v", res.StructuredContent)
 	}
@@ -253,7 +253,9 @@ func TestServer_PromptGet(t *testing.T) {
 		t.Errorf("prompt arguments = %v, want typed pathId and siteId", args)
 	}
 
-	res, err := session.GetPrompt(ctx, &sdk.GetPromptParams{Name: "review_path_definition"})
+	// go-sdk 1.9 rejects a missing required argument at the protocol level, so
+	// the SOP is requested with both of its arguments.
+	res, err := session.GetPrompt(ctx, &sdk.GetPromptParams{Name: "review_path_definition", Arguments: map[string]string{"pathId": "PICK", "siteId": "site-1"}})
 	if err != nil {
 		t.Fatalf("get prompt: %v", err)
 	}

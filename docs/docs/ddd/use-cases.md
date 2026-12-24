@@ -28,8 +28,8 @@ housekeeping sweeper) are infrastructure in
 | `GetCPTSchedule` | REST `GET /sites/{siteId}/cpt-schedule`; MCP `get_cpt_schedule` | — | — |
 | `DefineProcessFlow` | REST `PUT /process-flows/{flowId}` | `process_flows`, `process_flow_stages` | `ProcessFlowDefined` (first define), `ProcessFlowRevised` (a real change); nothing when the request changes nothing |
 | `RetireProcessFlow` | REST `DELETE /process-flows/{flowId}` | `process_flows` | `ProcessFlowRetired`, only on the first retirement |
-| `GetProcessFlow` | REST `GET /process-flows/{flowId}`; MCP `get_process_flow`; A2A `get_process_flow` | — | — |
-| `ListProcessFlows` | REST `GET /process-flows[?all=true]`; MCP `list_process_flows`; A2A `list_process_flows` | — | — |
+| `GetProcessFlow` | REST `GET /process-flows/{flowId}`; MCP `get_process_flow`; A2A `process_flow_catalogue` (with `flowId`) | — | — |
+| `ListProcessFlows` | REST `GET /process-flows[?all=true]`; MCP `list_process_flows`; A2A `process_flow_catalogue` (no `flowId`) | — | — |
 | `RepublishCatalogue` | Start of `cmd/pathmgmt`, once per start, after the migrations and before the listener binds | `outbox_events` (integration-topic rows only) | `ProcessPathUpdated` per ACTIVE path, then `CPTScheduleChanged` per site, then `ProcessFlowRevised` per ACTIVE flow |
 
 Every write runs inside `UnitOfWork.Execute`, so

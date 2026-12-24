@@ -2,7 +2,10 @@
 #
 # gremlins (github.com/go-gremlins/gremlins, pinned to v0.6.0 in CI) reads this
 # file automatically from the Go module root, so the `mutation-fast` CI job
-# and the local `make mutation` target agree on settings.
+# (`make mutation-fast`: one run per package of the Makefile's
+# MUTATION_FAST_PKGS, every class-A aggregate plus shared) and the weekly
+# `make mutation` (the whole domain) agree on settings. Per-package numbers:
+# MUTATION.md.
 #
 # Mutation testing is the sensor that tells us whether the tests actually
 # ASSERT rather than merely execute. The threshold below turns it into a
@@ -30,5 +33,8 @@ unleash:
     # 100.00%. 99 therefore locks in today's quality and fails the build
     # the moment a single mutant survives — the same "gate just under what
     # we already achieve" philosophy as labor-performance's own file.
+    # Re-measured 2026-12-19 per package of MUTATION_FAST_PKGS (MUTATION.md):
+    # cptschedule 39, processflow 16, processpath 16, shared 16 mutants, the
+    # whole domain 87, all killed: 100.00% / 100.00% everywhere.
     efficacy: 99
     mutant-coverage: 99

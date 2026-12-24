@@ -160,7 +160,7 @@ func wantProblem(t *testing.T, env wireEnvelope, status int, slug string) {
 func TestWireGetProcessPathReturnsTheFullDefinition(t *testing.T) {
 	w := newWire(t, depsOver(seededRepo(t)))
 
-	env, text := w.skill(t, skillGetProcessPath, map[string]any{"pathId": "PICK"})
+	env, text := w.skill(t, skillProcessPathCatalogue, map[string]any{"pathId": "PICK"})
 	p := env.Data.ProcessPath
 	if env.Problem != nil || p == nil {
 		t.Fatalf("envelope = %+v", env)
@@ -178,7 +178,7 @@ func TestWireGetProcessPathReturnsTheFullDefinition(t *testing.T) {
 func TestWireGetProcessPathReadsDeactivatedPathsToo(t *testing.T) {
 	w := newWire(t, depsOver(seededRepo(t)))
 
-	env, text := w.skill(t, skillGetProcessPath, map[string]any{"pathId": "REBIN"})
+	env, text := w.skill(t, skillProcessPathCatalogue, map[string]any{"pathId": "REBIN"})
 	p := env.Data.ProcessPath
 	if env.Problem != nil || p == nil || p.Active || p.Status != "DEACTIVATED" || p.Direct {
 		t.Fatalf("envelope = %+v", env)
@@ -193,7 +193,7 @@ func TestWireListProcessPathsDefaultsToActiveOnly(t *testing.T) {
 
 	for name, args := range map[string]map[string]any{"omitted": {}, "explicit true": {"activeOnly": true}} {
 		t.Run(name, func(t *testing.T) {
-			env, text := w.skill(t, skillListProcessPaths, args)
+			env, text := w.skill(t, skillProcessPathCatalogue, args)
 			l := env.Data.ProcessPaths
 			if env.Problem != nil || l == nil || !l.ActiveOnly || len(l.Paths) != 1 || l.Paths[0].PathId != "PICK" {
 				t.Fatalf("envelope = %+v", env)
@@ -208,7 +208,7 @@ func TestWireListProcessPathsDefaultsToActiveOnly(t *testing.T) {
 func TestWireListProcessPathsIncludesDeactivatedOnRequest(t *testing.T) {
 	w := newWire(t, depsOver(seededRepo(t)))
 
-	env, text := w.skill(t, skillListProcessPaths, map[string]any{"activeOnly": false})
+	env, text := w.skill(t, skillProcessPathCatalogue, map[string]any{"activeOnly": false})
 	l := env.Data.ProcessPaths
 	if env.Problem != nil || l == nil || l.ActiveOnly || len(l.Paths) != 2 {
 		t.Fatalf("envelope = %+v", env)
@@ -221,7 +221,7 @@ func TestWireListProcessPathsIncludesDeactivatedOnRequest(t *testing.T) {
 func TestWireEmptyCatalogueIsAnEmptyListNotAProblem(t *testing.T) {
 	w := newWire(t, depsOver(memory.NewProcessPathRepo()))
 
-	env, _ := w.skill(t, skillListProcessPaths, map[string]any{})
+	env, _ := w.skill(t, skillProcessPathCatalogue, map[string]any{})
 	if env.Problem != nil || env.Data.ProcessPaths == nil || env.Data.ProcessPaths.Paths == nil || len(env.Data.ProcessPaths.Paths) != 0 {
 		t.Fatalf("envelope = %+v, want an empty paths array", env)
 	}
@@ -232,7 +232,7 @@ func TestWireEmptyCatalogueIsAnEmptyListNotAProblem(t *testing.T) {
 func TestWireUnknownPathIsAnsweredAs404NotRaised(t *testing.T) {
 	w := newWire(t, depsOver(seededRepo(t)))
 
-	env, text := w.skill(t, skillGetProcessPath, map[string]any{"pathId": "GHOST"})
+	env, text := w.skill(t, skillProcessPathCatalogue, map[string]any{"pathId": "GHOST"})
 	wantProblem(t, env, 404, "path-not-found")
 	if env.Problem.Detail != `no process path exists with pathId "GHOST"` {
 		t.Fatalf("detail = %q", env.Problem.Detail)
@@ -273,9 +273,9 @@ func TestWireUnexpectedFailureIs500AndDoesNotLeakTheCause(t *testing.T) {
 		skill string
 		args  map[string]any
 	}{
-		"get":  {skillGetProcessPath, map[string]any{"pathId": "PICK"}},
-		"list": {skillListProcessPaths, map[string]any{}},
-		"all":  {skillListProcessPaths, map[string]any{"activeOnly": false}},
+		"get":  {skillProcessPathCatalogue, map[string]any{"pathId": "PICK"}},
+		"list": {skillProcessPathCatalogue, map[string]any{}},
+		"all":  {skillProcessPathCatalogue, map[string]any{"activeOnly": false}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -296,14 +296,14 @@ func TestWireArgumentValidation(t *testing.T) {
 		skill string
 		args  map[string]any
 	}{
-		"get: missing pathId":       {skillGetProcessPath, map[string]any{}},
-		"get: blank pathId":         {skillGetProcessPath, map[string]any{"pathId": "   "}},
-		"get: pathId wrong type":    {skillGetProcessPath, map[string]any{"pathId": 7}},
-		"get: unknown argument":     {skillGetProcessPath, map[string]any{"pathId": "PICK", "force": true}},
-		"get: typo'd argument":      {skillGetProcessPath, map[string]any{"pathID": "PICK", "pathIdd": "PICK"}},
-		"list: unknown argument":    {skillListProcessPaths, map[string]any{"activeOnlyy": false}},
-		"list: activeOnly a string": {skillListProcessPaths, map[string]any{"activeOnly": "false"}},
-		"list: wrong-skill arg":     {skillListProcessPaths, map[string]any{"pathId": "PICK"}},
+		"get: blank pathId":             {skillProcessPathCatalogue, map[string]any{"pathId": "   "}},
+		"get: pathId wrong type":        {skillProcessPathCatalogue, map[string]any{"pathId": 7}},
+		"get: unknown argument":         {skillProcessPathCatalogue, map[string]any{"pathId": "PICK", "force": true}},
+		"get: typo'd argument":          {skillProcessPathCatalogue, map[string]any{"pathID": "PICK", "pathIdd": "PICK"}},
+		"get: activeOnly beside pathId": {skillProcessPathCatalogue, map[string]any{"pathId": "PICK", "activeOnly": true}},
+		"list: unknown argument":        {skillProcessPathCatalogue, map[string]any{"activeOnlyy": false}},
+		"list: activeOnly a string":     {skillProcessPathCatalogue, map[string]any{"activeOnly": "false"}},
+		"list: flow arg on path skill":  {skillProcessPathCatalogue, map[string]any{"flowId": "single-unit"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -322,18 +322,18 @@ func TestWireRequestShapeProblems(t *testing.T) {
 	env, _ = w.call(t, a2a.NewDataPart(map[string]any{"arguments": map[string]any{}}))
 	wantProblem(t, env, 400, "malformed-skill-request")
 
-	env, _ = w.call(t, a2a.NewDataPart(map[string]any{"skill": "list_process_paths", "arguments": map[string]any{}, "extra": 1}))
+	env, _ = w.call(t, a2a.NewDataPart(map[string]any{"skill": "process_path_catalogue", "arguments": map[string]any{}, "extra": 1}))
 	wantProblem(t, env, 400, "malformed-skill-request")
 
 	// Trailing data after the JSON document is refused too.
-	env, _ = w.call(t, a2a.NewTextPart(`{"skill":"list_process_paths","arguments":{}} {"skill":"get_process_path"}`))
+	env, _ = w.call(t, a2a.NewTextPart(`{"skill":"process_path_catalogue","arguments":{}} {"skill":"process_path_catalogue"}`))
 	wantProblem(t, env, 400, "malformed-skill-request")
 
 	env, _ = w.skill(t, "launch_rocket", map[string]any{})
 	wantProblem(t, env, 400, "unknown-skill")
 
 	// A text part holding the same JSON is accepted (documented contract).
-	env, _ = w.call(t, a2a.NewTextPart(`{"skill":"get_process_path","arguments":{"pathId":"PICK"}}`))
+	env, _ = w.call(t, a2a.NewTextPart(`{"skill":"process_path_catalogue","arguments":{"pathId":"PICK"}}`))
 	if env.Problem != nil || env.Data.ProcessPath == nil || env.Data.ProcessPath.PathId != "PICK" {
 		t.Fatalf("a text part holding the skill JSON must be accepted, got %+v", env)
 	}
@@ -378,7 +378,7 @@ func TestCardIsServedAndDialable(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &wire{client: client}
-	env, _ := w.skill(t, skillGetProcessPath, map[string]any{"pathId": "PICK"})
+	env, _ := w.skill(t, skillProcessPathCatalogue, map[string]any{"pathId": "PICK"})
 	if env.Data.ProcessPath == nil {
 		t.Fatalf("a client built from the served card could not call the agent: %+v", env)
 	}

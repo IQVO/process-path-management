@@ -168,9 +168,10 @@ func allHaveLeader(partitions []kafkago.Partition) bool {
 func publish(t *testing.T, brokerList []string, topic string, msgs ...kafkago.Message) {
 	t.Helper()
 	w := &kafkago.Writer{
-		Addr:     kafkago.TCP(brokerList...),
-		Topic:    topic,
-		Balancer: &kafkago.LeastBytes{},
+		RequiredAcks: kafkago.RequireOne,
+		Addr:         kafkago.TCP(brokerList...),
+		Topic:        topic,
+		Balancer:     &kafkago.LeastBytes{},
 	}
 	defer func() { _ = w.Close() }()
 
