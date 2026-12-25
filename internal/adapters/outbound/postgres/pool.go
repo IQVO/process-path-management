@@ -5,7 +5,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/exaring/otelpgx"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,5 +69,27 @@ func NewPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, config)
+	return newTracedPool(ctx, config)
+}
+
+// newTracedPool opens the pool with a child span per query and pool stats.
+// Spans carry the statement text, never parameter values (ADR 0048).
+func newTracedPool(ctx context.Context, config *pgxpool.Config) (*pgxpool.Pool, error) {
+	config.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithSpanErrorFilter(recordableOnSpan))
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+// recordableOnSpan keeps SQLSTATE class 22 (data exception) and P0001 (RAISE)
+// errors off spans: their message quotes the offending value.
+func recordableOnSpan(err error) bool {
+	var pgErr *pgconn.PgError
+	return !errors.As(err, &pgErr) || (!strings.HasPrefix(pgErr.Code, "22") && pgErr.Code != "P0001")
 }

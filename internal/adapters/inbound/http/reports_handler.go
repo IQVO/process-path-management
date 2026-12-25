@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/claudioed/process-path-management/internal/adapters/httpobs"
 	"github.com/claudioed/process-path-management/internal/analytics/report"
 )
 
@@ -129,19 +129,19 @@ func writeReportInternal(w http.ResponseWriter, r *http.Request, err error) {
 		err.Error(), r.URL.Path)
 }
 
+// reportsServiceName names the reports server on its spans.
+const reportsServiceName = "pathmgmt-reports"
+
 // NewReportsRouter builds the chi router for the pathmgmt-reports reader
-// service. A nil logger falls back to slog.Default(). The router has no
-// OTel middleware: the reports binary sets up the providers (ADR 0029) but
-// opens no request spans.
+// service, with the shared observability chain (httpobs.Use). A nil logger
+// falls back to slog.Default().
 func NewReportsRouter(h *ReportsHandlers, logger *slog.Logger) *chi.Mux {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(RequestLogger(logger))
-	r.Use(middleware.Recoverer)
+	httpobs.Use(r, reportsServiceName, logger)
 
 	r.Get("/healthz", h.GetReportsHealthz)
 

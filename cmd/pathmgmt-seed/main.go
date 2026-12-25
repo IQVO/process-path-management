@@ -9,8 +9,8 @@
 // SEED_BASE_URL is mandatory (no localhost default: the chart sets it to the
 // in-cluster Service). It waits for GET /readyz for a bounded 120 s, then
 // converges every declared entry and exits 0 only when all of them are.
-// Stdlib only: nothing under internal/** is wired, nothing is dialled but the
-// service itself.
+// Only the telemetry adapter is wired from internal/**; the one dependency it
+// calls is the service itself (ADR 0048).
 package main
 
 import (
@@ -23,6 +23,7 @@ import (
 	"syscall"
 
 	"github.com/claudioed/process-path-management/catalogue"
+	"github.com/claudioed/process-path-management/internal/adapters/outbound/telemetry"
 )
 
 // errMissingBaseURL is returned when SEED_BASE_URL is unset.
@@ -50,7 +51,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return seed(ctx, client, catalogue.Paths(), seedWaitBudget)
+	flush, err := setupTelemetry(ctx)
+	if err != nil {
+		return err
+	}
+	defer flush()
+	return tracedSeed(ctx, client, catalogue.Paths(), seedWaitBudget)
 }
 
 // newLogger builds the JSON slog logger; LOG_LEVEL maps
@@ -67,7 +73,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.NewTraceHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

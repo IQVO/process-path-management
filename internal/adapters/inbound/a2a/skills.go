@@ -63,13 +63,14 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 		return reply(ec, envelope{Skill: "", Problem: problem}, problem.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	skill := spanSkill(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+skill)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
+	span.SetAttributes(attribute.String("a2a.skill", skill))
 
 	dto, problem := run(ctx, deps, req)
 	if problem != nil {
-		span.SetStatus(codes.Error, problem.Detail)
+		span.SetStatus(codes.Error, problem.Title) // Detail quotes client text
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
@@ -166,7 +167,7 @@ func (d Deps) processPathCatalogue(ctx context.Context, rawArgs json.RawMessage)
 	}
 	p, err := d.GetPath.Execute(ctx, shared.PathId(*args.PathId))
 	if err != nil {
-		return skillDTO{}, problemFromUseCase(err, *args.PathId)
+		return skillDTO{}, problemFromUseCase(ctx, err, *args.PathId)
 	}
 	data := toProcessPathDTO(p)
 	return skillDTO{ProcessPath: &data, summary: summarizePath(data)}, nil
@@ -192,7 +193,7 @@ func (d Deps) listProcessPaths(ctx context.Context, activeOnlyArg *bool) (skillD
 	}
 	paths, err := d.ListPaths.Execute(ctx, activeOnly)
 	if err != nil {
-		return skillDTO{}, problemFromUseCase(err, "")
+		return skillDTO{}, problemFromUseCase(ctx, err, "")
 	}
 	dtos := make([]processPathDTO, 0, len(paths))
 	for _, p := range paths {
@@ -212,12 +213,12 @@ func (d Deps) listProcessPaths(ctx context.Context, activeOnlyArg *bool) (skillD
 // are EXPECTED business outcomes and are answered as RFC 7807-shaped
 // problems; anything unrecognised is still answered as a problem, so the
 // calling agent always receives a structured, machine-readable result.
-func problemFromUseCase(err error, pathId string) *problem {
+func problemFromUseCase(ctx context.Context, err error, pathId string) *problem {
 	switch {
 	case errors.Is(err, usecases.ErrPathNotFound):
 		return &problem{Type: problemTypeBase + "/path-not-found", Title: "No process path exists with this id", Detail: fmt.Sprintf("no process path exists with pathId %q", pathId), Status: 404}
 	default:
-		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", errText(err))
 		return &problem{Type: problemTypeBase + "/internal-error", Title: "An unexpected internal error occurred", Detail: "the skill failed; see server logs (trace id in the response metadata)", Status: 500}
 	}
 }

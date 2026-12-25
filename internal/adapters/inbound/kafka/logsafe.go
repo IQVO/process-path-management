@@ -1,8 +1,25 @@
 package kafka
 
 import (
+	"errors"
 	"strings"
+
+	"github.com/claudioed/process-path-management/internal/adapters/kafka/cloudevents"
 )
+
+// errReason is what logs and spans say about a consume failure. Decode and
+// Postgres error texts can quote message content, so they are replaced by
+// their class; the full cause stays only in the x-dlq-error header.
+func errReason(err error) string {
+	if errors.Is(err, cloudevents.ErrNotCloudEvent) {
+		return cloudevents.ErrNotCloudEvent.Error()
+	}
+	var pg interface{ SQLState() string }
+	if errors.As(err, &pg) {
+		return "postgres error SQLSTATE " + pg.SQLState()
+	}
+	return sanitizeErr(err)
+}
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
 // and use-case errors) are external input: strip CR and LF before they reach a

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 const (
@@ -50,7 +52,7 @@ func newAPI(baseURL string) (*api, error) {
 	}
 	return &api{
 		base:         strings.TrimRight(u.String(), "/"),
-		client:       &http.Client{Timeout: requestTimeout},
+		client:       &http.Client{Timeout: requestTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)},
 		pollInterval: readyInterval,
 	}, nil
 }
@@ -129,7 +131,7 @@ func (a *api) waitReady(ctx context.Context, logger *slog.Logger) error {
 	for attempt := 1; ; attempt++ {
 		status, raw, err := a.call(ctx, http.MethodGet, readyPath, nil, nil)
 		if err == nil && status == http.StatusOK {
-			logger.Info("service ready", "attempts", attempt, "waited", time.Since(started).Round(time.Millisecond).String())
+			logger.InfoContext(ctx, "service ready", "attempts", attempt, "waited", time.Since(started).Round(time.Millisecond).String())
 			return nil
 		}
 		if ctx.Err() == nil {

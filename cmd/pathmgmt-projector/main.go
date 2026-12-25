@@ -11,7 +11,7 @@
 // telemetry.Setup (OTLP traces + metrics, Go runtime metrics, the W3C
 // propagator) and logs through the trace-aware slog handler, so the
 // OTEL_* / SERVICE_VERSION / ENVIRONMENT values the chart injects are
-// used. The analytics consumer itself still opens no spans.
+// used. Each consumed message gets a consumer span (ADR 0048).
 //
 // ADR 0012 hardens this composition root's graceful shutdown
 // (mirroring order-management's ADR-0025 §graceful shutdown): a new

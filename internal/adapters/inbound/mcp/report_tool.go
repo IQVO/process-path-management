@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -68,7 +70,9 @@ func NewReportsRESTClient(baseURL string, httpClient *http.Client) *ReportsRESTC
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &ReportsRESTClient{baseURL: baseURL, http: httpClient}
+	traced := *httpClient // never mutate the caller's client
+	traced.Transport = otelhttp.NewTransport(httpClient.Transport)
+	return &ReportsRESTClient{baseURL: baseURL, http: &traced}
 }
 
 // GetCatalogueGrowth calls GET /reports/catalogue-growth with q as the

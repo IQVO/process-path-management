@@ -24,8 +24,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/claudioed/process-path-management/internal/adapters/httpobs"
 	inboundmcp "github.com/claudioed/process-path-management/internal/adapters/inbound/mcp"
 	"github.com/claudioed/process-path-management/internal/adapters/outbound/bootretry"
 	"github.com/claudioed/process-path-management/internal/adapters/outbound/postgres"
@@ -174,16 +177,17 @@ func startHTTPServer(logger *slog.Logger, addr string, handler http.Handler) (*h
 //     (warehouse-ops-agent's *_MCP_ENDPOINT convention and the docs'
 //     examples), so either URL works.
 func newRouter(mcpHandler http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	r := chi.NewRouter()
+	httpobs.Use(r, getenv("OTEL_SERVICE_NAME", "process-path-management-mcp"), slog.Default())
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
-	mux.Handle("/mcp", mcpHandler)
-	mux.Handle("/mcp/", mcpHandler)
-	mux.Handle("/", mcpHandler)
-	return mux
+	r.Handle("/mcp", mcpHandler)
+	r.Handle("/mcp/*", mcpHandler)
+	r.Handle("/*", mcpHandler)
+	return r
 }
 
 // buildRepo wires the Postgres ProcessPathRepo, exactly the selection

@@ -1,4 +1,6 @@
-package http
+// Package httpobs is the HTTP observability chain shared by every HTTP
+// server of this service (REST, reports, MCP, A2A).
+package httpobs
 
 import (
 	"log/slog"
