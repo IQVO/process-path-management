@@ -137,3 +137,8 @@ func HandleReadyz(g *Readiness) http.HandlerFunc {
 func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	HandleReadyz(s.Readiness)(w, r)
 }
+
+// sanitizeForLog strips CR/LF so an external value cannot forge a log line.
+func sanitizeForLog(s string) string {
+	return strings.NewReplacer("\n", "", "\r", "").Replace(s)
+}

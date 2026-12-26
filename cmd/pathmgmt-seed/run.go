@@ -24,7 +24,7 @@ func seed(ctx context.Context, client *api, declared []byte, waitBudget time.Dur
 	if err != nil {
 		return fmt.Errorf("declared catalogue: %w", err)
 	}
-	slog.Info("pathmgmt-seed starting", "base_url", client.base, "entries", len(entries), "ready_budget", waitBudget.String())
+	slog.InfoContext(ctx, "pathmgmt-seed starting", "base_url", client.base, "entries", len(entries), "ready_budget", waitBudget.String())
 
 	waitCtx, cancel := context.WithTimeout(ctx, waitBudget)
 	defer cancel()
@@ -37,17 +37,17 @@ func seed(ctx context.Context, client *api, declared []byte, waitBudget time.Dur
 		ok, line := applyEntry(ctx, client, desired)
 		// #nosec G706 -- the JSON handler encodes the message, so a newline in a server answer cannot forge a log line.
 		if ok {
-			slog.Info(line, "pathId", desired.PathID)
+			slog.InfoContext(ctx, line, "pathId", desired.PathID)
 		} else {
-			slog.Error(line, "pathId", desired.PathID)
+			slog.ErrorContext(ctx, line, "pathId", desired.PathID)
 			failures++
 		}
 	}
 	if failures > 0 {
-		slog.Error(fmt.Sprintf("seed-catalogue: %d %s not converged", failures, plural(failures, "entry", "entries")), "failures", failures)
+		slog.ErrorContext(ctx, fmt.Sprintf("seed-catalogue: %d %s not converged", failures, plural(failures, "entry", "entries")), "failures", failures)
 		return fmt.Errorf("%w: %d", errNotConverged, failures)
 	}
-	slog.Info("seed-catalogue: every entry converged", "entries", len(entries))
+	slog.InfoContext(ctx, "seed-catalogue: every entry converged", "entries", len(entries))
 	return nil
 }
 

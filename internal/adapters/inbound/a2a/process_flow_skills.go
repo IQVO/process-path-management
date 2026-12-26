@@ -111,7 +111,7 @@ func (d Deps) processFlowCatalogue(ctx context.Context, rawArgs json.RawMessage)
 	}
 	f, err := d.GetProcessFlow.Execute(ctx, processflow.FlowId(*args.FlowId))
 	if err != nil {
-		return skillDTO{}, problemFromFlowUseCase(err, *args.FlowId)
+		return skillDTO{}, problemFromFlowUseCase(ctx, err, *args.FlowId)
 	}
 	data := toProcessFlowDTO(f)
 	return skillDTO{ProcessFlow: &data, summary: summarizeFlow(data)}, nil
@@ -125,7 +125,7 @@ func (d Deps) listProcessFlows(ctx context.Context, activeOnlyArg *bool) (skillD
 	}
 	flows, err := d.ListProcessFlows.Execute(ctx, activeOnly)
 	if err != nil {
-		return skillDTO{}, problemFromFlowUseCase(err, "")
+		return skillDTO{}, problemFromFlowUseCase(ctx, err, "")
 	}
 	dtos := make([]processFlowDTO, 0, len(flows))
 	for _, f := range flows {
@@ -138,9 +138,9 @@ func (d Deps) listProcessFlows(ctx context.Context, activeOnlyArg *bool) (skillD
 // problemFromFlowUseCase maps a flow read error the way the REST adapter does:
 // a missing flow is 404 flow-not-found, anything else 500 (via the shared
 // problemFromUseCase).
-func problemFromFlowUseCase(err error, flowId string) *problem {
+func problemFromFlowUseCase(ctx context.Context, err error, flowId string) *problem {
 	if errors.Is(err, usecases.ErrFlowNotFound) {
 		return &problem{Type: problemTypeBase + "/flow-not-found", Title: "No process flow exists with this id", Detail: fmt.Sprintf("no process flow exists with flowId %q", flowId), Status: 404}
 	}
-	return problemFromUseCase(err, "")
+	return problemFromUseCase(ctx, err, "")
 }

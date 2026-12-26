@@ -11,22 +11,21 @@ description: Every OpenTelemetry metric and span process-path-management emits, 
 
 | Binary | Traces | Metrics | Logs |
 | --- | --- | --- | --- |
-| `pathmgmt` | yes (otelchi HTTP server spans) | yes | JSON to stdout, `trace_id`/`span_id` on request-scoped lines |
-| `mcp` | yes (one span per tool call) | Go runtime only | JSON to stdout, `trace_id`/`span_id` inside tool calls |
-| `pathmgmt-projector` | no spans (the consumer is not instrumented) | Go runtime only | JSON to stdout, through the trace-aware handler |
-| `pathmgmt-reports` | no spans (no HTTP middleware) | Go runtime only | JSON to stdout, through the trace-aware handler |
+| `pathmgmt` | HTTP server, database, Kafka producer spans | HTTP, pool, business, Go runtime | JSON to stdout, `trace_id`/`span_id` on request-scoped lines |
+| `mcp`, `a2a` | HTTP server, tool or skill, database, reports client spans | HTTP, pool, Go runtime | same |
+| `pathmgmt-projector` | Kafka consumer, dead-letter publish, database spans | pool, Go runtime | same |
+| `pathmgmt-reports` | HTTP server, database spans | HTTP, pool, Go runtime | same |
+| `pathmgmt-seed` (hook Job) | one `catalogue.seed` root with its HTTP client spans | Go runtime | same |
 
-Since gap fix D21 ([ADR 0029](../adr/0029-analytics-binaries-telemetry-and-liveness.md))
-the projector and reports binaries call `telemetry.Setup` like `pathmgmt`
-and `mcp`: the same OTLP exporters, the W3C propagator, the
-`deployment.environment.name` resource and Go runtime metrics, under the
-service names `pathmgmt-projector` and `pathmgmt-reports`. Their consumer
-and router still open no spans, so their main signals are logs, the probes
-and the freshness endpoint. Each logs `telemetry configured` at boot.
+Every binary calls `telemetry.Setup` ([ADR 0029](../adr/0029-analytics-binaries-telemetry-and-liveness.md),
+[ADR 0048](../adr/0048-fleet-observability-standard-v2.md)): the same OTLP exporters,
+the W3C propagator, the `deployment.environment.name` resource and Go runtime
+metrics. `/healthz` and `/readyz` are left out of spans, HTTP metrics and
+request logs.
 
 ## Export
 
-There is no `/metrics` endpoint. All four binaries push traces and metrics
+There is no `/metrics` endpoint. All binaries push traces and metrics
 over **OTLP/gRPC, insecure**, to `OTEL_EXPORTER_OTLP_ENDPOINT` (default
 `localhost:4317`; the chart sets
 `otel-collector.observability.svc.cluster.local:4317`)
@@ -48,8 +47,9 @@ errors in the log and nothing else.
 | --- | --- | --- | --- | --- | --- |
 | `process_path_management.paths.defined` | Int64Counter | `{path}` | `outcome` = `accepted` \| `rejected` | `pathmgmt`, from the `DefinePath` use case | `internal/adapters/outbound/telemetry/metrics.go` |
 | `process_path_management.outbox.lag_seconds` | Float64ObservableGauge | `s` | none | `pathmgmt`, only when `DATABASE_URL` is set | `internal/adapters/outbound/postgres/outbox_metrics.go` |
-| `http.server.request.duration` | Float64Histogram | `s` | otelchi semantic-convention attributes (method, route, status code) | `pathmgmt` REST router only | `otelchimetric.NewServerRequestDuration` in `internal/adapters/inbound/http/server.go` |
-| Go runtime metrics (`go.goroutine.count`, `go.memory.used`, ...) | various | various | — | all four binaries | `runtime.Start` in `telemetry.go` |
+| `http.server.request.duration`, `http.server.active_requests` | Histogram, UpDownCounter | `s`, `{request}` | otelchi semantic-convention attributes | REST, reports, MCP and A2A servers | `internal/adapters/httpobs` |
+| connection pool statistics | various | various | pool | every binary with a pgx pool | `otelpgx.RecordStats` |
+| Go runtime metrics (`go.goroutine.count`, `go.memory.used`, ...) | various | various | — | all binaries | `runtime.Start` in `telemetry.go` |
 
 `process_path_management.paths.defined` counts attempts to create a path.
 `rejected` covers aggregate invariant failures and a duplicate `pathId`
@@ -70,34 +70,31 @@ In Prometheus (through the Collector) these appear as
 `process_path_management_outbox_lag_seconds` and
 `http_server_request_duration_seconds_*`.
 
-The MCP binary has no HTTP metrics middleware, and the reports router has
-no OTel middleware, so `http.server.request.duration` covers only the REST API.
-
 ## Traces
 
 | Span | Kind | Emitted by | Attributes |
 | --- | --- | --- | --- |
-| one per HTTP request, named after the chi route pattern (e.g. `/process-paths/{pathId}`), not the raw path | server | `pathmgmt` (`otelchi.Middleware` with `WithChiRoutes`) | otelchi HTTP semantic-convention attributes |
-| `mcp.tool get_process_path`, `mcp.tool list_process_paths`, `mcp.tool get_cpt_schedule`, `mcp.tool get_process_flow`, `mcp.tool list_process_flows`, `mcp.tool get_catalogue_growth_report` | internal | `mcp` (`internal/adapters/inbound/mcp/tools.go`) | `mcp.tool.name`; status `Error` with the message when the tool fails |
+| one per HTTP request, named after the chi route pattern | server | REST, reports, MCP, A2A (`internal/adapters/httpobs`) | otelchi HTTP semantic-convention attributes |
+| `mcp.tool get_process_path`, `mcp.tool list_process_paths`, `mcp.tool get_cpt_schedule`, `mcp.tool get_process_flow`, `mcp.tool list_process_flows`, `mcp.tool get_catalogue_growth_report` | internal | `mcp` (`internal/adapters/inbound/mcp/tools.go`) | `mcp.tool.name`; status `Error` with a fixed text when the call fails; an unknown name is `mcp.tool unknown` |
+| `a2a.skill process_path_catalogue`, `a2a.skill process_flow_catalogue` | internal | `a2a` | `a2a.skill`; status is the problem title |
+| one per query | client | every pgx pool (`otelpgx`) | statement text, never parameter values |
+| `kafka.publish <topic>` | producer | outbox relay, direct publishers, dead-letter publish | messaging attributes |
+| `kafka.consume <topic>` | consumer | projector | messaging attributes |
 
-There are no database or Kafka client spans (pgx and kafka-go are not
-instrumented). Instead, the trace context of the request that raised an
-event is stored on its `outbox_events` row (`traceparent`, `tracestate`)
-and sent as Kafka headers when the relay publishes, so a consumer can
-continue the trace started by the operator's REST call
-([ADR 0027](../adr/0027-w3c-trace-context-on-kafka-headers.md)). The relay
-itself starts no span.
+The trace context of the request that raised an event is stored on its
+`outbox_events` row and continued by the producer span when the relay
+publishes ([ADR 0027](../adr/0027-w3c-trace-context-on-kafka-headers.md)).
 
 ## Logs
 
-All four binaries log JSON (`log/slog`) to stdout at `LOG_LEVEL`
+All binaries log JSON (`log/slog`) to stdout at `LOG_LEVEL`
 (`debug`, `info`, `warn` or `warning`, `error`). In every binary the handler
 is wrapped by `telemetry.TraceHandler`, which adds `trace_id` and `span_id` to
 any record logged with a context that carries a valid span.
 
 | Message | Level | Fields | Emitted by |
 | --- | --- | --- | --- |
-| `http request` | INFO | `method`, `route` (pattern; raw path with CR/LF stripped on 404), `status`, `bytes`, `duration_ms`, `request_id` | `pathmgmt`, `pathmgmt-reports` (`internal/adapters/inbound/http/logging.go`) |
+| `http request` | INFO | `method`, `route` (pattern; raw path with CR/LF stripped on 404), `status`, `bytes`, `duration_ms`, `request_id` | REST, reports, MCP, A2A (`internal/adapters/httpobs/logging.go`) |
 | `domain event published` | INFO | `event_name`, `payload` | the `LogPublisher` test double only (no binary wires it) |
 | `telemetry configured` | INFO | `service_name`, `service_version`, `environment`, `otlp_endpoint` | `pathmgmt`, projector, reports (mcp logs `service_name`, `otlp_endpoint`) |
 | `http server listening` / `mcp server listening (Streamable HTTP)` / `reports server listening` / `projector admin server listening` | INFO | `addr` | each binary |
@@ -138,9 +135,7 @@ Process Path Management", checked on warehouse-infra `develop` at
 - Loki logs for `app="process-path-management"` (application containers
   only): live stream, volume by level, errors and warnings.
 
-The HTTP RED row title mentions projector, reports and MCP, but only
-`pathmgmt` emits that histogram (see above). The outbox lag gauge is not on
-the dashboard.
+The outbox lag gauge is not on the dashboard.
 
 ## Suggested alerts
 

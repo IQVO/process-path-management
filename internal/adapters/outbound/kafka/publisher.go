@@ -13,6 +13,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/process-path-management/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/process-path-management/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/process-path-management/internal/domain/cptschedule"
 	"github.com/claudioed/process-path-management/internal/domain/processflow"
 	"github.com/claudioed/process-path-management/internal/domain/shared"
@@ -317,7 +318,11 @@ func (p *Publisher) Send(ctx context.Context, enc Encoded) error {
 		Value:   enc.Value,
 		Headers: enc.messageHeaders(),
 	}
-	if err := p.Writer.WriteMessages(ctx, msg); err != nil {
+	// The stored (outbox) context is the parent: the relay's own ctx has none.
+	ctx, span := kafkaspan.StartPublish(kafkaspan.Extract(ctx, msg.Headers), msg.Topic, &msg.Headers)
+	err := p.Writer.WriteMessages(ctx, msg)
+	kafkaspan.End(span, err, publishFailed)
+	if err != nil {
 		return fmt.Errorf("kafka: publish %s: %w", enc.EventType, err)
 	}
 	return nil
