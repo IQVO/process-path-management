@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundhttp "github.com/claudioed/process-path-management/internal/adapters/inbound/http"
@@ -88,7 +90,7 @@ func newReadiness(pool *pgxpool.Pool, brokers []string) *inboundhttp.Readiness {
 func registerOutboxLagGauge(pool *pgxpool.Pool, logger *slog.Logger) func() {
 	reg, err := postgres.RegisterOutboxLagGauge(pool)
 	if err != nil {
-		logger.Warn("outbox lag gauge registration failed", "error", err)
+		logger.Warn("outbox lag gauge registration failed", "error", errdesc.Safe(err))
 		return func() {}
 	}
 	return func() { _ = reg.Unregister() }
@@ -124,7 +126,7 @@ func telemetryFlush(logger *slog.Logger, shutdown func(context.Context) error) f
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.Warn("telemetry shutdown did not flush cleanly", "error", err)
+			logger.Warn("telemetry shutdown did not flush cleanly", "error", errdesc.Safe(err))
 		}
 	}
 }

@@ -11,7 +11,7 @@
 // telemetry.Setup (OTLP traces + metrics, Go runtime metrics, the W3C
 // propagator) and logs through the trace-aware slog handler, so the
 // OTEL_* / SERVICE_VERSION / ENVIRONMENT values the chart injects are
-// used. The analytics consumer itself still opens no spans.
+// used. Each consumed message gets a consumer span (ADR 0048).
 //
 // ADR 0012 hardens this composition root's graceful shutdown
 // (mirroring order-management's ADR-0025 §graceful shutdown): a new
@@ -38,6 +38,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundkafka "github.com/claudioed/process-path-management/internal/adapters/inbound/kafka"
@@ -63,7 +65,7 @@ var errMissingAnalyticsURL = errors.New("ANALYTICS_DATABASE_URL is required")
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("pathmgmt-projector exited with error", "error", err)
+		slog.Error("pathmgmt-projector exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -148,7 +150,7 @@ func serveAndWait(logger *slog.Logger, adminAddr string, pool *pgxpool.Pool, kaf
 	// exits non-zero and Kubernetes restarts the pod.
 	runErr := awaitStop(stopCtx, consumerExit)
 	if runErr != nil {
-		logger.Error("analytics consumer loop exited; stopping the projector so it is restarted", "error", runErr)
+		logger.Error("analytics consumer loop exited; stopping the projector so it is restarted", "error", errdesc.Safe(runErr))
 	}
 
 	rt := projectorRuntime{
@@ -172,7 +174,7 @@ func startAdminServer(logger *slog.Logger, addr string, readiness *readinessGate
 	go func() {
 		logger.Info("projector admin server listening", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("projector admin server failed", "error", err)
+			logger.Error("projector admin server failed", "error", errdesc.Safe(err))
 		}
 	}()
 	return srv
@@ -186,7 +188,7 @@ func telemetryFlush(logger *slog.Logger, shutdown func(context.Context) error) f
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Safe(err))
 		}
 	}
 }
@@ -282,7 +284,7 @@ func (rt projectorRuntime) shutdown() error {
 		rt.logger.Warn("analytics consumer did not stop before the shutdown deadline")
 	}
 	if err := rt.consumer.Close(); err != nil {
-		rt.logger.Error("error closing analytics consumer", "error", err)
+		rt.logger.Error("error closing analytics consumer", "error", errdesc.Safe(err))
 	}
 	rt.pool.Close()
 

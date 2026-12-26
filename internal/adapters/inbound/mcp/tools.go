@@ -169,9 +169,43 @@ func (d Deps) registerTools(server *mcp.Server) {
 	d.registerReportTool(server)
 }
 
-// addTool registers one tool. It centralises the cross-cutting concerns
-// every tool shares: a span per call and mapping a handler error onto the
-// span before returning it.
+// toolSpanNames is the fixed set a tools/call span may be named after: the
+// name is client-chosen, so anything else is "unknown".
+var toolSpanNames = map[string]bool{
+	"get_process_path":            true,
+	"list_process_paths":          true,
+	"get_cpt_schedule":            true,
+	"get_process_flow":            true,
+	"list_process_flows":          true,
+	"get_catalogue_growth_report": true,
+}
+
+// traceToolCalls opens one span per tools/call, including calls the SDK
+// refuses before any handler runs. Error text is never recorded: it can quote
+// the caller's arguments.
+func traceToolCalls(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if method != "tools/call" {
+			return next(ctx, method, req)
+		}
+		name := "unknown"
+		if p, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && toolSpanNames[p.Name] {
+			name = p.Name
+		}
+		ctx, span := otel.Tracer(tracerName).Start(ctx, "mcp.tool "+name,
+			trace.WithAttributes(attribute.String("mcp.tool.name", name)),
+		)
+		defer span.End()
+
+		res, err := next(ctx, method, req)
+		if result, ok := res.(*mcp.CallToolResult); err != nil || (ok && result != nil && result.IsError) {
+			span.SetStatus(codes.Error, "tool call failed")
+		}
+		return res, err
+	}
+}
+
+// addTool registers one tool.
 func addTool[In, Out any](
 	server *mcp.Server,
 	tool *mcp.Tool,
@@ -179,16 +213,8 @@ func addTool[In, Out any](
 ) {
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		var zero Out
-		ctx, span := otel.Tracer(tracerName).Start(ctx, "mcp.tool "+tool.Name,
-			trace.WithAttributes(
-				attribute.String("mcp.tool.name", tool.Name),
-			),
-		)
-		defer span.End()
-
 		out, err := handle(ctx, in)
 		if err != nil {
-			span.SetStatus(codes.Error, err.Error())
 			return nil, zero, err
 		}
 		return nil, out, nil

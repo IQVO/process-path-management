@@ -6,8 +6,8 @@
 // topic, replaying its own past-tense events into the analytical read
 // model (ADR 0007), mirroring facility-layout's ADR-0010 pattern.
 //
-// Consistent with the rest of the analytics pipeline, this consumer is
-// trace-free: it opens no spans and reads no trace headers.
+// Each fetched message is handled under a consumer span that continues the
+// producer's trace (ADR 0048).
 //
 // ADR 0012 adds a dead-letter queue (mirroring order-management's ADR
 // 0025 §DLQ). ADR 0032 makes the consumer's idempotency gate
@@ -29,8 +29,11 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/process-path-management/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/process-path-management/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/process-path-management/internal/analytics/report"
 )
 
@@ -280,10 +283,18 @@ func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, raw []byte) error
 //     next start — and, because the interrupted transaction left no claim,
 //     applied then — while Run treats the cancellation as a clean stop.
 func (c *AnalyticsConsumer) handleFetchedMessage(ctx context.Context, msg kafkago.Message) error {
+	ctx, span := kafkaspan.StartConsume(ctx, msg)
+	err := c.handle(ctx, msg)
+	kafkaspan.End(span, err, "consume failed")
+	return err
+}
+
+// handle is handleFetchedMessage's body, run under the consumer span.
+func (c *AnalyticsConsumer) handle(ctx context.Context, msg kafkago.Message) error {
 	env, decodeErr := decodeAnalyticsEvent(msg.Value)
 	if decodeErr != nil {
 		c.Logger.WarnContext(ctx, "analytics: rejecting non-CloudEvents kafka message",
-			"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(decodeErr))
+			"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "error", errReason(decodeErr))
 		return c.deadLetterAndCommit(ctx, msg, analyticsEvent{}, decodeErr)
 	}
 	if !isProjectingEventType(env.Type) {
@@ -342,7 +353,8 @@ func (c *AnalyticsConsumer) retryBounded(ctx context.Context, fn func() error) e
 func (c *AnalyticsConsumer) deadLetterAndCommit(ctx context.Context, msg kafkago.Message, env analyticsEvent, cause error) error {
 	c.Logger.ErrorContext(ctx, "analytics: sending message to dead-letter topic",
 		"dlq_topic", c.dlqTopic(),
-		"ce_id", sanitizeLog(env.Id), "ce_type", sanitizeLog(env.Type), "error", sanitizeErr(cause))
+		"ce_id", sanitizeLog(env.Id), "ce_type", sanitizeLog(env.Type), "error", errReason(cause))
+	trace.SpanFromContext(ctx).SetStatus(codes.Error, errReason(cause))
 	if dlqErr := c.dlqPublish(ctx, msg, cause); dlqErr != nil {
 		return fmt.Errorf("analytics: publish to dead-letter topic: %w", dlqErr)
 	}
@@ -359,17 +371,25 @@ func (c *AnalyticsConsumer) dlqPublish(ctx context.Context, msg kafkago.Message,
 	if c.dlqWriter == nil {
 		return nil
 	}
-	headers := append([]kafkago.Header{}, msg.Headers...)
-	headers = append(headers,
-		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(c.sourceTopic())},
-		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
-		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
-	)
-	return writeDLQ(ctx, c.dlqWriter, kafkago.Message{
+	headers := dlqHeaders(msg, c.sourceTopic(), cause)
+	ctx, span := kafkaspan.StartPublish(ctx, c.dlqTopic(), &headers)
+	err := writeDLQ(ctx, c.dlqWriter, kafkago.Message{
 		Key:     msg.Key,
 		Value:   msg.Value,
 		Headers: headers,
 	})
+	kafkaspan.End(span, err, "dead-letter publish failed")
+	return err
+}
+
+// dlqHeaders is msg's headers plus the dead-letter context. The error is
+// described by class only (errReason): the decoder's text quotes the message.
+func dlqHeaders(msg kafkago.Message, sourceTopic string, cause error) []kafkago.Header {
+	return append(append([]kafkago.Header{}, msg.Headers...),
+		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(sourceTopic)},
+		kafkago.Header{Key: "x-dlq-error", Value: []byte(errReason(cause))},
+		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
+	)
 }
 
 // commit acknowledges msg so it is never redelivered. Only a commit

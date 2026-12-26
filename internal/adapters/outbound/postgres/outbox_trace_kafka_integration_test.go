@@ -104,8 +104,8 @@ func headerValue(headers []kafkago.Header, key string) (string, bool) {
 // TestOutboxTrace_TraceparentCrossesTheOutboxToKafka: a use case runs inside
 // a request span; the outbox row stores that span's traceparent; the relay
 // (a later pass, no span of its own, a background context) sends it as a
-// Kafka header; and a consumer extracting it with the global propagator
-// lands on the request's trace and span.
+// Kafka header naming its producer span; and a consumer extracting it with the
+// global propagator lands on the request's trace.
 func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 	tracer := installW3CTracing(t)
 	pool := outboxDB(t)
@@ -150,8 +150,10 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 
 	msg := readOne(t, ctx, brokers, outboundkafka.Topic)
 	got, ok := headerValue(msg.Headers, outboundkafka.HeaderTraceparent)
-	if !ok || got != wantTraceparent {
-		t.Fatalf("Kafka traceparent = %q (present=%v), want %q", got, ok, wantTraceparent)
+	// The header names the relay's producer span (ADR 0048): same trace as the
+	// stored request span, a new span id.
+	if !ok || !strings.HasPrefix(got, "00-"+want.TraceID().String()+"-") || got == wantTraceparent {
+		t.Fatalf("Kafka traceparent = %q (present=%v), want a new span of trace %s", got, ok, want.TraceID())
 	}
 	if ct, _ := headerValue(msg.Headers, "content-type"); ct == "" {
 		t.Fatalf("content-type header lost on the outbox path: %+v", msg.Headers)
@@ -159,9 +161,9 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 
 	consumerCtx := otel.GetTextMapPropagator().Extract(context.Background(), kafkaHeaderCarrier(msg.Headers))
 	parent := trace.SpanContextFromContext(consumerCtx)
-	if parent.TraceID() != want.TraceID() || parent.SpanID() != want.SpanID() || !parent.IsRemote() {
-		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the request span %s/%s",
-			parent.TraceID(), parent.SpanID(), parent.IsRemote(), want.TraceID(), want.SpanID())
+	if parent.TraceID() != want.TraceID() || parent.SpanID() == want.SpanID() || !parent.IsRemote() {
+		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the producer span of trace %s",
+			parent.TraceID(), parent.SpanID(), parent.IsRemote(), want.TraceID())
 	}
 }
 

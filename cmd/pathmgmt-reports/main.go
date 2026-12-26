@@ -24,6 +24,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundhttp "github.com/claudioed/process-path-management/internal/adapters/inbound/http"
@@ -45,7 +47,7 @@ var errMissingAnalyticsURL = errors.New("ANALYTICS_DATABASE_URL is required")
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("pathmgmt-reports exited with error", "error", err)
+		slog.Error("pathmgmt-reports exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -64,7 +66,7 @@ func run() error {
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdownTelemetry(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Safe(err))
 		}
 	}()
 
@@ -90,7 +92,7 @@ func run() error {
 	go func() {
 		logger.Info("reports server listening", "addr", httpAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("reports server failed", "error", err)
+			logger.Error("reports server failed", "error", errdesc.Safe(err))
 		}
 	}()
 

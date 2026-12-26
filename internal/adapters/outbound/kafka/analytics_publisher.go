@@ -7,6 +7,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/process-path-management/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/process-path-management/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/process-path-management/internal/domain/shared"
 )
 
@@ -77,7 +78,7 @@ func (p *AnalyticsPublisher) PublishWithId(ctx context.Context, event shared.Dom
 		Value:   enc.Value,
 		Headers: enc.messageHeaders(),
 	}
-	if err := p.writer.WriteMessages(ctx, msg); err != nil {
+	if err := p.write(ctx, msg); err != nil {
 		return fmt.Errorf("kafka: publish %s analytics event: %w", enc.EventType, err)
 	}
 	return nil
@@ -121,10 +122,21 @@ func (p *AnalyticsPublisher) Publish(ctx context.Context, event shared.DomainEve
 		Value:   enc.Value,
 		Headers: enc.messageHeaders(),
 	}
-	if err := p.writer.WriteMessages(ctx, msg); err != nil {
+	if err := p.write(ctx, msg); err != nil {
 		return fmt.Errorf("kafka: publish %s analytics event: %w", enc.EventType, err)
 	}
 	return nil
+}
+
+// publishFailed is the fixed status of a failed producer span.
+const publishFailed = "publish failed"
+
+// write sends one analytics message under its producer span.
+func (p *AnalyticsPublisher) write(ctx context.Context, msg kafkago.Message) error {
+	ctx, span := kafkaspan.StartPublish(ctx, AnalyticsTopic, &msg.Headers)
+	err := p.writer.WriteMessages(ctx, msg)
+	kafkaspan.End(span, err, publishFailed)
+	return err
 }
 
 // Close releases the underlying Kafka writer.

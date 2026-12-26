@@ -1,11 +1,15 @@
 package main
 
 import (
+	"log/slog"
 	"net/http"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 
+	"github.com/claudioed/process-path-management/internal/adapters/httpobs"
 	inbounda2a "github.com/claudioed/process-path-management/internal/adapters/inbound/a2a"
 	"github.com/claudioed/process-path-management/internal/application/ports"
 	"github.com/claudioed/process-path-management/internal/application/usecases"
@@ -42,14 +46,15 @@ func newAgent(repo ports.ProcessPathRepo, flows ports.ProcessFlowRepo, agentURL,
 //     "/a2a" (the fleet's <CTX>_A2A_ENDPOINT convention, mirroring cmd/mcp's
 //     dual "/mcp" mount).
 func newRouter(a2aHandler http.Handler, card *a2a.AgentCard) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	r := chi.NewRouter()
+	httpobs.Use(r, getenv("OTEL_SERVICE_NAME", "process-path-management-a2a"), slog.Default())
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
-	mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
-	mux.Handle("/a2a", a2aHandler)
-	mux.Handle("/", a2aHandler)
-	return mux
+	r.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
+	r.Handle("/a2a", a2aHandler)
+	r.Handle("/*", a2aHandler)
+	return r
 }

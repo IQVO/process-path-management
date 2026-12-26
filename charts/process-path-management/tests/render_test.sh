@@ -160,6 +160,16 @@ if grep -q 'configMapRef:' <<<"$seed_job"; then fail "the catalogue seed Job mus
 [[ "$(awk '/^          image: /{print $2; exit}' <<<"$api_deployment")" == "$(awk '/^          image: /{print $2; exit}' <<<"$seed_job")" ]] \
   || fail "the catalogue seed Job image differs from the api Deployment image"
 
+# --- observability: every component exports, under its own service name (ADR 0048) ----
+for pair in "deployment:process-path-management" "mcp-deployment:process-path-management-mcp" "a2a-deployment:process-path-management-a2a" \
+  "projector-deployment:pathmgmt-projector" "reports-deployment:pathmgmt-reports" "catalogue-seed-job:pathmgmt-seed"; do
+  rendered="$(render "${analytics_args[@]}" --set catalogueSeed.enabled=true --show-only "templates/${pair%%:*}.yaml")"
+  for var in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT; do
+    grep -qE "(name: |^  )$var(:|$)" <<<"$rendered$'\n'$([[ $pair == deployment:* ]] && echo "$configmap")" || fail "${pair%%:*} does not render $var"
+  done
+  grep -q "${pair#*:}" <<<"$rendered$'\n'$configmap" || fail "${pair%%:*} does not name its service ${pair#*:}"
+done
+
 # --- chart vs binary ---------------------------------------------------------------------
 # Every mandatory variable a binary's boot config demands (ADR 0037) is
 # rendered by its Deployment: a new mandatory variable fails until the chart

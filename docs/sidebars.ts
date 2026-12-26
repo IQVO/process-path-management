@@ -135,6 +135,7 @@ const sidebars: SidebarsConfig = {
         'adr/0045-the-analytics-consumer-waits-for-its-topic-before-joining',
         'adr/0046-a2a-card-has-two-catalogue-skills',
         'adr/0047-reserved-capability-namespaces-for-equipment',
+        'adr/0048-fleet-observability-standard-v2',
       ],
     },
   ],

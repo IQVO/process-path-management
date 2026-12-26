@@ -26,6 +26,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
 )
 
 // DefaultRetries and DefaultDelay bound the startup retry budget: 5
@@ -72,7 +74,7 @@ func DoWithDelay(ctx context.Context, logger *slog.Logger, what string, base tim
 		if attempt == DefaultRetries {
 			break
 		}
-		logger.Warn("retrying", "op", what, "attempt", attempt, "in", delay, "err", err)
+		logger.Warn("retrying", "op", what, "attempt", attempt, "in", delay, "err", errdesc.Safe(err))
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("%s: %w", what, ctx.Err())

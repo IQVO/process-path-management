@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
 )
 
 // Dependency is one thing /readyz needs to be true: a name for the response
@@ -104,7 +106,7 @@ func (g *Readiness) Failing(ctx context.Context) []string {
 	var failing []string
 	for _, d := range g.deps {
 		if err := d.Check(checkCtx); err != nil {
-			slog.WarnContext(ctx, "readiness: dependency is not ready", "dependency", d.Name, "error", sanitizeForLog(err.Error()))
+			slog.WarnContext(ctx, "readiness: dependency is not ready", "dependency", d.Name, "error", sanitizeForLog(errdesc.Safe(err)))
 			failing = append(failing, d.Name)
 		}
 	}
@@ -136,4 +138,9 @@ func HandleReadyz(g *Readiness) http.HandlerFunc {
 // HandleReadyz).
 func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	HandleReadyz(s.Readiness)(w, r)
+}
+
+// sanitizeForLog strips CR/LF so an external value cannot forge a log line.
+func sanitizeForLog(s string) string {
+	return strings.NewReplacer("\n", "", "\r", "").Replace(s)
 }
