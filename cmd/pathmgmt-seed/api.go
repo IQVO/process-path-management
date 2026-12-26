@@ -162,15 +162,28 @@ func describe(status int, raw []byte, err error) string {
 	return fmt.Sprintf("%d %s", status, snippet(raw))
 }
 
-// snippet is the body as logged: empty when there is none, and without
-// control characters (the JSON handler escapes them anyway).
+// snippet is what is logged of an upstream body: its problem type, else only
+// its size, because a body can quote stored or submitted values.
 func snippet(raw []byte) string {
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
+	var problem struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(raw, &problem) == nil && problem.Type != "" {
+		u, err := url.Parse(problem.Type)
+		if err == nil {
+			u.RawQuery, u.Fragment, u.User = "", "", nil
+			return strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return -1
+				}
+				return r
+			}, u.String())
 		}
-		return r
-	}, string(raw)))
+	}
+	if len(raw) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("(%d byte body)", len(raw))
 }
 
 // revisableKeys are the fields PUT /process-paths/{pathId} may change; a

@@ -3,6 +3,8 @@ package a2a
 import (
 	"errors"
 	"strings"
+
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
 )
 
 // logReplacer strips CR and LF from a request-derived value (an error's text,
@@ -17,7 +19,7 @@ func errText(err error) string {
 	if errors.As(err, &pg) {
 		return "postgres error SQLSTATE " + pg.SQLState()
 	}
-	return logReplacer.Replace(err.Error())
+	return logReplacer.Replace(errdesc.Safe(err))
 }
 
 // spanSkill bounds the client-chosen skill id to the offered ones.
