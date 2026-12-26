@@ -42,11 +42,11 @@ statuses carried error text that can quote the caller's input.
 - One span per MCP `tools/call`, including calls the SDK refuses, and per A2A
   skill. Span names come from a fixed set and statuses are fixed texts.
 - A rejected CloudEvent or a Postgres error is logged and put on spans by its
-  class only. The full cause stays in the `x-dlq-error` header.
+  class only, in the `x-dlq-error` header too.
 
 ## Consequences
 
 The `traceparent` consumers receive now names the producer span instead of the
 request span; the trace id is unchanged. `/healthz` and `/readyz` no longer
-appear in request logs. Diagnosing a dead-lettered message needs the
-`x-dlq-error` header.
+appear in request logs. Diagnosing a dead-lettered message needs its raw
+bytes, which the dead-letter topic keeps unchanged.

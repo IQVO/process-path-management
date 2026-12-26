@@ -371,12 +371,7 @@ func (c *AnalyticsConsumer) dlqPublish(ctx context.Context, msg kafkago.Message,
 	if c.dlqWriter == nil {
 		return nil
 	}
-	headers := append([]kafkago.Header{}, msg.Headers...)
-	headers = append(headers,
-		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(c.sourceTopic())},
-		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
-		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
-	)
+	headers := dlqHeaders(msg, c.sourceTopic(), cause)
 	ctx, span := kafkaspan.StartPublish(ctx, c.dlqTopic(), &headers)
 	err := writeDLQ(ctx, c.dlqWriter, kafkago.Message{
 		Key:     msg.Key,
@@ -385,6 +380,16 @@ func (c *AnalyticsConsumer) dlqPublish(ctx context.Context, msg kafkago.Message,
 	})
 	kafkaspan.End(span, err, "dead-letter publish failed")
 	return err
+}
+
+// dlqHeaders is msg's headers plus the dead-letter context. The error is
+// described by class only (errReason): the decoder's text quotes the message.
+func dlqHeaders(msg kafkago.Message, sourceTopic string, cause error) []kafkago.Header {
+	return append(append([]kafkago.Header{}, msg.Headers...),
+		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(sourceTopic)},
+		kafkago.Header{Key: "x-dlq-error", Value: []byte(errReason(cause))},
+		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
+	)
 }
 
 // commit acknowledges msg so it is never redelivered. Only a commit

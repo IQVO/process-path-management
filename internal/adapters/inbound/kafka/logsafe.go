@@ -9,7 +9,7 @@ import (
 
 // errReason is what logs and spans say about a consume failure. Decode and
 // Postgres error texts can quote message content, so they are replaced by
-// their class; the full cause stays only in the x-dlq-error header.
+// their class, in logs, spans and the x-dlq-error header alike.
 func errReason(err error) string {
 	if errors.Is(err, cloudevents.ErrNotCloudEvent) {
 		return cloudevents.ErrNotCloudEvent.Error()
