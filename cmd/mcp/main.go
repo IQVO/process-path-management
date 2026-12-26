@@ -24,6 +24,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,7 +51,7 @@ const telemetryFlushTimeout = 5 * time.Second
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -125,7 +127,7 @@ func setupTelemetry(ctx context.Context, logger *slog.Logger) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdownTelemetry(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Safe(err))
 		}
 	}, nil
 }

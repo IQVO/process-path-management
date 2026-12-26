@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/claudioed/process-path-management/internal/adapters/kafka/cloudevents"
 )
 
@@ -35,5 +37,5 @@ func sanitizeErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	return sanitizeLog(err.Error())
+	return sanitizeLog(errdesc.Safe(err))
 }

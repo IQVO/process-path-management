@@ -22,6 +22,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/claudioed/process-path-management/catalogue"
 	"github.com/claudioed/process-path-management/internal/adapters/outbound/telemetry"
 )
@@ -34,7 +36,7 @@ func main() {
 	err := run(ctx)
 	stop()
 	if err != nil {
-		slog.Error("pathmgmt-seed exited with error", "error", err)
+		slog.Error("pathmgmt-seed exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }

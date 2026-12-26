@@ -39,6 +39,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -57,7 +59,7 @@ var version = ""
 
 func main() {
 	if err := run(context.Background()); err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -247,7 +249,7 @@ func buildEventPublisher(p *persistence, brokers []string, logger *slog.Logger) 
 	kafkaPublisher := outboundkafka.NewPublisher(brokers, uuid.NewString)
 	closeKafka := func() {
 		if err := kafkaPublisher.Close(); err != nil {
-			logger.Error("error closing kafka publisher", "error", err)
+			logger.Error("error closing kafka publisher", "error", errdesc.Safe(err))
 		}
 	}
 

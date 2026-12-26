@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"github.com/google/uuid"
 
 	outboundkafka "github.com/claudioed/process-path-management/internal/adapters/outbound/kafka"
@@ -59,7 +61,7 @@ func republishCatalogueAtStartup(ctx context.Context, logger *slog.Logger, uc ca
 	res, err := uc.Execute(ctx)
 	if err != nil {
 		logger.Error("startup catalogue republish failed: consumers that rebuild their path catalogue from the topic may be missing paths or schedules whose events expired from Kafka retention",
-			"error", err)
+			"error", errdesc.Safe(err))
 		return false
 	}
 	if res.Omitted > 0 {

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/process-path-management/internal/application/errdesc"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 
@@ -27,7 +29,7 @@ func setupTelemetry(ctx context.Context) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := stopTelemetry(flushCtx); err != nil {
-			slog.Warn("telemetry flush failed on exit", "error", err)
+			slog.Warn("telemetry flush failed on exit", "error", errdesc.Safe(err))
 		}
 	}, nil
 }
